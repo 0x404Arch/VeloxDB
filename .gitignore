@@ -1,0 +1,14 @@
+# Build output and generated files
+build/
+
+# Application or project data
+data/
+
+# Environment variables and sensitive configuration
+.env
+
+# macOS system files
+.DS_Store
+
+# Industry standards documentation (C++)
+docs/Industry-Standards-CPP.md

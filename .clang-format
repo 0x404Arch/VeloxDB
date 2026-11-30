@@ -1,0 +1,47 @@
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+IndentWidth: 4
+ColumnLimit: 100
+
+# Namespace indentation: indent contents inside namespace blocks
+NamespaceIndentation: All
+
+# Access modifiers
+AccessModifierOffset: -4
+
+# Pointer alignment: int* p
+PointerAlignment: Left
+
+# Short statements
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+
+# Brace placement: opening brace on its own line (Allman style)
+BreakBeforeBraces: Allman
+
+# Function parameters: break each onto its own line when too long
+PackParameters:
+  BinPack: OnePerLine
+PackArguments:
+  BinPack: OnePerLine
+
+# Include sorting
+SortIncludes:
+  Enabled: true
+  IgnoreCase: false
+IncludeBlocks: Regroup
+
+# Include ordering: local .hpp first, then system <>, then other local — no mixing
+IncludeCategories:
+  - Regex: '^".*\.hpp"$'
+    Priority: 1
+  - Regex: '^<.*>$'
+    Priority: 2
+  - Regex: '^".*"$'
+    Priority: 3
+
+# Newline at EOF
+InsertNewlineAtEOF: true
