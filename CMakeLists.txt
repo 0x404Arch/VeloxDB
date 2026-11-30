@@ -33,7 +33,9 @@ add_executable(velox ${SOURCES}
   src/server/tcp_server.cpp
   src/store/store.hpp
   src/store/item.hpp
-  src/store/store.cpp)
+  src/store/store.cpp
+  src/protocol/parser.cpp
+  src/protocol/parser.hpp)
 
 # Add directories where the compiler should search for header files
 # PRIVATE means these include directories are only needed by this target
