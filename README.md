@@ -72,6 +72,33 @@ flowchart TB
     class BG bg
 ```
 
+### RESP -  Redis serialization protocol
+RESP is a formatting protocol - completely plain text based (no encryption at all). It is an agreed-upon way to structure data so both sides know where one value ends and the next begins.
+
+Think of it like this — if I just sent:
+
+```bash
+SETfoobar
+```
+How would you know if the key is `f` and value is `oobar`? Or key is `foo` and value is `bar`? You wouldn't — there's no structure.
+
+RESP solves this with type prefixes and lengths. Let's decode again:
+
+```bash
+*3\r\n$3\r\nSET\r\n$3\r\nfoo\r\n$3\r\nbar\r\n
+```
+
+- `*3` → "an array of 3 elements is coming"
+- `$3` → "next string is 3 bytes long"
+- `SET` → the actual value (3 bytes, as promised)
+- `\r\n` → delimiter, marks end of each part
+- `$3` → "next string is 3 bytes long"
+- `foo` → the actual value
+- `$3` → "next string is 3 bytes long"
+- `bar` → the actual value
+
+So `*` means array, `$` means a string with a known length.
+
 **Request lifecycle**
 
 1. The acceptor accepts a socket and starts a dedicated connection thread.
@@ -217,3 +244,5 @@ VeloxDB/
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE) for details.
+
+---

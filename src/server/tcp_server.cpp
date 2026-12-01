@@ -1,9 +1,9 @@
 #include "server/server.hpp"
 #include "store/store.hpp"
+#include "utils/logger.hpp"
 
 #include <arpa/inet.h>
 #include <atomic>
-#include <iostream>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <thread>
@@ -16,7 +16,7 @@ void tcp_server(store* s)
 
     if (server_socket < 0)
     {
-        std::cerr << "Error creating socket\n";
+        utils::Logger::error("Error creating socket");
         return;
     }
 
@@ -33,7 +33,7 @@ void tcp_server(store* s)
     if (bind(server_socket, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0)
     {
 
-        std::cerr << "Error binding socket\n";
+        utils::Logger::error("Error binding socket");
         close(server_socket);
         return;
     }
@@ -42,12 +42,12 @@ void tcp_server(store* s)
     if (listen(server_socket, 10) < 0)
     {
 
-        std::cerr << "Error listening\n";
+        utils::Logger::error("Error listening");
         close(server_socket);
         return;
     }
 
-    std::cout << "Server started on :6379\n";
+    utils::Logger::info("Server started on :6379");
 
     std::atomic<bool> running{true};
 
@@ -62,7 +62,7 @@ void tcp_server(store* s)
             if (!running)
                 break;
 
-            std::cerr << "Error accepting connection\n";
+            utils::Logger::error("Error accepting connection");
             continue;
         }
 

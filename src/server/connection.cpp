@@ -1,76 +1,104 @@
 #include "protocol/parser.hpp"
 #include "server/server.hpp"
 #include "store/store.hpp"
+#include "utils/logger.hpp"
 
-#include <algorithm>
-#include <iostream>
+#include <sstream>
 #include <string>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
+
+// Forward declaration: handle_command dispatches a parsed RESP command to the
+// registered handler (GET/SET/DEL) and returns a RESP-formatted reply.
+// Defined in src/commands/registry.cpp (not included here to avoid ODR issues
+// with the global `registry` map).
+std::string handle_command(store* s, std::pair<command*, std::string> cmd);
 
 // TCP connection is not a string.
 // It is a live two-way channel of raw bytes managed by your operating system (OS) & network stack
 // between two points
 void handle_connection(int client_socket, store* s)
 {
-    // Ensures connection is closed when function ends - Prevents sockets leak
-    close(client_socket);
-
-    // Instead of reading raw bytes manually, wrap the connection in a buffered reader
-    // TCP is a stream, not message-based - data may arrive in chunks
-    std::string message;
+    // pending_data holds bytes received but not yet consumed by the RESP parser.
+    // TCP is a stream, not message-based - data may arrive in chunks, so a single
+    // recv may contain half a command, one command, or several commands back-to-back.
+    // We buffer across recv calls and preserve incomplete data.
+    std::string pending_data;
     char buffer[1024];
 
-    // Read data until newline (TCP is a stream, not message-based)
     while (true)
     {
-        // TODO: Parse a full RESP command.
-        // The parser should read from pending_data and preserve incomplete data
+        // Try to parse a complete RESP command from the buffered data.
+        std::istringstream reader(pending_data);
+        std::pair<command*, std::string> cmd = parser(reader);
 
+        // A full command was parsed: execute it and write the response back.
+        if (cmd.first != nullptr)
+        {
+            // Execute command
+            std::string response = handle_command(s, cmd);
+
+            // write back to the client
+            ssize_t bytes_sent = send(client_socket, response.c_str(), response.size(), 0);
+
+            if (bytes_sent < 0)
+            {
+                utils::Logger::error("Server write error");
+                delete cmd.first;
+                close(client_socket);
+                return;
+            }
+
+            // Erase only the bytes the parser consumed, keeping any trailing
+            // (partial or pipelined) data buffered for the next command.
+            std::streampos pos = reader.tellg();
+            size_t consumed = 0;
+            if (pos != std::streampos(-1))
+            {
+                consumed = static_cast<size_t>(pos);
+                if (consumed > pending_data.size())
+                    consumed = pending_data.size();
+            }
+            else
+            {
+                consumed = pending_data.size();
+            }
+            pending_data.erase(0, consumed);
+
+            delete cmd.first;
+            continue; // parse the next command (supports pipelining)
+        }
+
+        // No complete command yet. The parser either ran out of data mid-command
+        // (incomplete, tellg is invalid) or hit a protocol error.
+        bool incomplete = (reader.tellg() == std::streampos(-1));
+
+        if (!incomplete)
+        {
+            // Protocol error: optionally send an error message, then close.
+            if (!cmd.second.empty())
+            {
+                std::string error_response = "-ERR " + cmd.second + "\r\n";
+                send(client_socket, error_response.c_str(), error_response.size(), 0);
+            }
+            close(client_socket);
+            return;
+        }
+
+        // Need more data: read from the socket.
         ssize_t bytes_read = recv(client_socket, buffer, sizeof(buffer), 0);
 
         if (bytes_read <= 0)
         {
-            std::cerr << "Read error or client disconnected\n";
+            utils::Logger::error("Read error or client disconnected");
             close(client_socket);
             return;
         }
 
         for (ssize_t i = 0; i < bytes_read; i++)
         {
-            if (buffer[i] == '\n')
-            {
-                goto message_received; // jump to message_recieved label
-            }
-
-            message += buffer[i];
+            pending_data += buffer[i];
         }
     }
-
-// message_received: is a label in C++.
-// It is used with the goto statement to jump to a specific location in the code
-message_received:
-
-    // Trim whitespace
-    message.erase(message.find_last_not_of(" \t\r\n") + 1);
-
-    // Convert message to uppercase
-    std::transform(message.begin(),
-                   message.end(),
-                   message.begin(),
-                   [](unsigned char c) { return std::toupper(c); });
-
-    // Prepare ACK response
-    std::string response = "ACK: " + message + "\n";
-
-    // Write response back to client
-    ssize_t bytes_sent = send(client_socket, response.c_str(), response.size(), 0);
-
-    if (bytes_sent < 0)
-    {
-        std::cerr << "Server write error\n";
-    }
-
-    // Close connection
-    close(client_socket);
 }
