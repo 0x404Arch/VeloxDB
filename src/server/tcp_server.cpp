@@ -1,4 +1,5 @@
 #include "server/server.hpp"
+#include "store/store.hpp"
 
 #include <arpa/inet.h>
 #include <atomic>
@@ -8,9 +9,8 @@
 #include <thread>
 #include <unistd.h>
 
-void tcp_server()
+void tcp_server(store* s)
 {
-
     // Create TCP socket
     int server_socket = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -21,10 +21,12 @@ void tcp_server()
     }
 
     // Configure server address
+    // Port 6379 is the default TCP port that the Redis server listens on for incoming connections
+    // from clients
     sockaddr_in server_addr{};
 
     server_addr.sin_family = AF_INET;
-    server_addr.sin_port = htons(8080);
+    server_addr.sin_port = htons(6379);
     server_addr.sin_addr.s_addr = INADDR_ANY;
 
     // Bind socket to port 8080
@@ -45,7 +47,7 @@ void tcp_server()
         return;
     }
 
-    std::cout << "Server started on :8080\n";
+    std::cout << "Server started on :6379\n";
 
     std::atomic<bool> running{true};
 
@@ -64,7 +66,7 @@ void tcp_server()
             continue;
         }
 
-        std::thread(handle_connection, client_socket).detach();
+        std::thread(handle_connection, client_socket, s).detach();
     }
 
     close(server_socket);

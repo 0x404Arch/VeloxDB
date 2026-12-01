@@ -1,9 +1,10 @@
 #include "server/server.hpp"
+#include "store/store.hpp"
 
 int main()
 {
     // 1. Load config
-	
+    store* s = new_store();
     
     // 2. Initialize shard manager
 	

@@ -1,3 +1,7 @@
+#include "protocol/parser.hpp"
+#include "server/server.hpp"
+#include "store/store.hpp"
+
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -7,9 +11,8 @@
 // TCP connection is not a string.
 // It is a live two-way channel of raw bytes managed by your operating system (OS) & network stack
 // between two points
-void handle_connection(int client_socket)
+void handle_connection(int client_socket, store* s)
 {
-
     // Ensures connection is closed when function ends - Prevents sockets leak
     close(client_socket);
 
@@ -21,6 +24,9 @@ void handle_connection(int client_socket)
     // Read data until newline (TCP is a stream, not message-based)
     while (true)
     {
+        // TODO: Parse a full RESP command.
+        // The parser should read from pending_data and preserve incomplete data
+
         ssize_t bytes_read = recv(client_socket, buffer, sizeof(buffer), 0);
 
         if (bytes_read <= 0)
@@ -41,7 +47,7 @@ void handle_connection(int client_socket)
         }
     }
 
-// message_received: is a label in C++. 
+// message_received: is a label in C++.
 // It is used with the goto statement to jump to a specific location in the code
 message_received:
 
