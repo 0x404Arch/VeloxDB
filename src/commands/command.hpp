@@ -1,0 +1,15 @@
+#pragma once
+
+#include "store/store.hpp"
+
+#include <string>
+#include <vector>
+
+// Get command handler
+std::string get_command_handler(store* s, std::vector<std::string> args);
+
+// Set command handler
+std::string set_command_handler(store* s, std::vector<std::string> args);
+
+// Del command handler
+std::string del_command_handler(store* s, std::vector<std::string> args);
