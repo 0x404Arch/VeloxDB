@@ -1,5 +1,7 @@
 #pragma once
 
+#include "store/item.hpp"
+
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -8,14 +10,14 @@
 // It uses a map to store string keys and values.
 struct store
 {
-    std::unordered_map<std::string, std::string> data; // holds the actual key-value pairs
+    std::unordered_map<std::string, item> data; // holds the actual key-value pairs
 };
 
 // Creates and returns a new Store
 store* new_store();
 
 // Retrieves a value by key
-std::pair<std::string, bool> get(std::string key, store* s);
+std::pair<item, bool> get(std::string key, store* s);
 
 // Inserts or updates a key-value pair
 void set(std::string key, std::string val, store* s);

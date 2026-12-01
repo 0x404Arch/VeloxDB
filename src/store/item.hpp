@@ -5,5 +5,5 @@
 struct item
 {
     std::vector<std::byte> value;
-    int expiry_at; // unix timestamp in ms (0 = no expiry)
+    int64_t expiry_at = 0; // unix timestamp in ms (0 = no expiry)
 };

@@ -8,20 +8,18 @@
 // It allocates memory for the internal map so it's ready for use
 store* new_store()
 {
-    return new store{
-        {} // Initialize an empty unordered_map
-    };
+    return new store{};
 }
 
 // Get retrieves a value by key from the store
 // It returns the value and a boolean indicating if the key exists
-std::pair<std::string, bool> get(std::string key, store* s)
+std::pair<item, bool> get(std::string key, store* s)
 {
     auto it = s->data.find(key);
 
     if (it == s->data.end())
     {
-        return {"", false};
+        return {item{}, false};
     }
 
     return {it->second, true};
@@ -29,7 +27,7 @@ std::pair<std::string, bool> get(std::string key, store* s)
 
 // Set inserts or updates the value for a given key.
 // If the key already exists, its value is overwritten.
-void set(std::string key, std::string val, store* s)
+void set(std::string key, item val, store* s)
 {
     s->data[key] = val;
 }
