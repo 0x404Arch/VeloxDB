@@ -13,7 +13,7 @@ int main()
 
 	
     // 4. Start TCP server
-    tcp_server();
+    tcp_server(s);
 
     return 0;
 }
