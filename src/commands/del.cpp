@@ -6,7 +6,7 @@
 
 std::string del_command_handler(store* s, std::vector<std::string> args)
 {
-    // Check args length — GET takes exactly how many args
+    // Check args length — DEL takes exactly how many args
     if (args.size() != 1)
     {
         return "-ERR wrong number of arguments for 'del' command\r\n";

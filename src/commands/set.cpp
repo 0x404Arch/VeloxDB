@@ -6,7 +6,7 @@
 
 std::string set_command_handler(store* s, std::vector<std::string> args)
 {
-    // Check args length — GET takes exactly how many args
+    // SET takes exactly 2 arguments
     if (args.size() != 2)
     {
         return "-ERR wrong number of arguments for 'set' command\r\n";
