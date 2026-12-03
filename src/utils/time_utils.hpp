@@ -19,5 +19,8 @@ namespace utils {
     // Get elapsed time in milliseconds
     double elapsedMs(std::chrono::steady_clock::time_point start,
                      std::chrono::steady_clock::time_point end);
+    
+    // Parse seconds
+    bool parseSeconds(const std::string& str, int& seconds);
 
 } // namespace utils

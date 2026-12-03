@@ -23,8 +23,15 @@ std::string get_command_handler(store* s, std::vector<std::string> args)
     }
 
     // Return bulk string
+    std::string value;
+
+    for (std::byte b : val.value)
+    {
+        value.push_back(static_cast<char>(b));
+    }
+
     std::ostringstream response;
-    response << "$" << val.length() << "\r\n" << val << "\r\n";
+    response << "$" << value.size() << "\r\n" << value << "\r\n";
 
     return response.str();
 }

@@ -1,4 +1,5 @@
 #include "store/store.hpp"
+#include "utils/time_utils.hpp"
 
 #include <string>
 #include <unordered_map>
@@ -19,6 +20,13 @@ std::pair<item, bool> get(std::string key, store* s)
 
     if (it == s->data.end())
     {
+        return {item{}, false};
+    }
+
+    // Lazy expiration: remove expired keys on access so they are treated as missing
+    if (it->second.expiry_at != 0 && it->second.expiry_at <= utils::currentTimestampMs())
+    {
+        s->data.erase(it);
         return {item{}, false};
     }
 

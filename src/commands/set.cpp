@@ -1,4 +1,5 @@
 #include "store/store.hpp"
+#include "utils/string_utils.hpp"
 
 #include <sstream>
 #include <string>
@@ -12,13 +13,12 @@ std::string set_command_handler(store* s, std::vector<std::string> args)
         return "-ERR wrong number of arguments for 'set' command\r\n";
     }
 
-    // Look up the key and value
     std::string key = args[0];
     std::string val = args[1];
 
-    // set it to the store
-    set(key, val, s);
+    // Build the item (0 = no expiry) and set it in the store
+    item new_item{utils::stringToBytes(val), 0};
+    set(key, new_item, s);
 
-    // Return the RESP response
-	return "+OK\r\n";
+    return "+OK\r\n";
 }

@@ -38,4 +38,18 @@ namespace utils {
                      std::chrono::steady_clock::time_point end) {
         return std::chrono::duration<double, std::milli>(end - start).count();
     }
+
+    // parse seconds
+    bool parseSeconds(const std::string& str, int& seconds) {
+        size_t pos;
+
+        try {
+            seconds = std::stoi(str, &pos);
+        } catch (const std::exception&) {
+            return false;
+        }
+
+        // Reject input like "12abc"
+        return pos == str.size();
+    }
 } // namespace utils

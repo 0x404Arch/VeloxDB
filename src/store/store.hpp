@@ -20,7 +20,7 @@ store* new_store();
 std::pair<item, bool> get(std::string key, store* s);
 
 // Inserts or updates a key-value pair
-void set(std::string key, std::string val, store* s);
+void set(std::string key, item val, store* s);
 
 // Deletes a key
 int del(std::string key, store* s);

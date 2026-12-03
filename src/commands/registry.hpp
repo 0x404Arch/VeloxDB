@@ -14,10 +14,12 @@
 using handler_func = std::function<std::string(store* s, std::vector<std::string> args)>;
 
 // Registry maps command names to their handlers
-std::unordered_map<std::string, handler_func> registry = {
+inline std::unordered_map<std::string, handler_func> registry = {
     {"GET", get_command_handler},
     {"SET", set_command_handler},
     {"DEL", del_command_handler},
+    {"EXPIRE", expiry_command_handler},
+    {"TTL", ttl_command_handler},
 };
 
 // Command handler

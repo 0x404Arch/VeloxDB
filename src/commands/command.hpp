@@ -13,3 +13,10 @@ std::string set_command_handler(store* s, std::vector<std::string> args);
 
 // Del command handler
 std::string del_command_handler(store* s, std::vector<std::string> args);
+
+// Expire command handler
+std::string expiry_command_handler(store* s, std::vector<std::string> args);
+
+// TTL command handler
+std::string ttl_command_handler(store* s, std::vector<std::string> args);
+

@@ -1,7 +1,5 @@
 #include "string_utils.hpp"
 
-#include <string>
-
 namespace utils {
     std::string trim(const std::string& str) {
         size_t start = str.find_first_not_of(" \t\n\r");
@@ -30,6 +28,26 @@ namespace utils {
                        [](unsigned char c) { return std::toupper(c); });
 
         return result;
+    }
+
+    std::vector<std::byte> stringToBytes(const std::string& str) {
+        std::vector<std::byte> bytes;
+
+        for (char c : str) {
+            bytes.push_back(static_cast<std::byte>(c));
+        }
+
+        return bytes;
+    }
+
+    std::string bytesToString(const std::vector<std::byte>& bytes) {
+        std::string str;
+
+        for (std::byte b : bytes) {
+            str.push_back(static_cast<char>(b));
+        }
+
+        return str;
     }
 
 } // namespace utils
