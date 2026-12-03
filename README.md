@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="web/assets/logo.png" width="120" alt="VeloxDB logo" />
+<img src="web/assets/logo-2.png" width="120" alt="VeloxDB logo" />
 
 # VeloxDB
 
