@@ -2,8 +2,6 @@
 
 A high-performance, Redis-compatible key-value store written from scratch in C++17.
 
-Keys are partitioned across shards, each owned by a single thread (actor model), so the hot path stays lock-free. Clients speak RESP, so `redis-cli` and standard Redis clients work unchanged.
-
 > Zero external dependencies — C++17 and POSIX only.
 
 ## Features
@@ -72,17 +70,15 @@ flowchart TB
     class BG bg
 ```
 
-### RESP -  Redis serialization protocol
-RESP is a formatting protocol - completely plain text based (no encryption at all). It is an agreed-upon way to structure data so both sides know where one value ends and the next begins.
-
-Think of it like this — if I just sent:
+### GET
 
 ```bash
-SETfoobar
+redis-cli -p 6379 GET user:1
 ```
-How would you know if the key is `f` and value is `oobar`? Or key is `foo` and value is `bar`? You wouldn't — there's no structure.
 
-RESP solves this with type prefixes and lengths. Let's decode again:
+When the key exists, VeloxDB returns a RESP bulk string. When it does not exist, it returns a RESP null bulk string.
+
+### DEL
 
 ```bash
 *3\r\n$3\r\nSET\r\n$3\r\nfoo\r\n$3\r\nbar\r\n
@@ -118,11 +114,15 @@ So `*` means array, `$` means a string with a known length.
 
 ### Prerequisites
 
-- C++17 compiler (Clang or GCC)
-- CMake 3.16+
-- Optional: `redis-cli` and `redis-benchmark`
+- A C++17 compiler
+- CMake 3.16 or newer
+- POSIX sockets
+- Linux or macOS
+- `redis-cli` is optional and used in the examples
 
 ### Build
+
+From the repository root:
 
 ```bash
 cmake -S . -B build
@@ -137,16 +137,24 @@ set -a; source .env; set +a
 ./build/velox
 ```
 
-Or use `./scripts/run.sh`, which loads `.env`, builds, and starts the server.
+VeloxDB starts on `0.0.0.0:6379`.
 
-### Try it
+The supplied run script performs a configure/build cycle and starts the server:
 
 ```bash
-redis-cli -p 6380 SET user:1 "john doe"
-redis-cli -p 6380 GET user:1
-redis-cli -p 6380 EXPIRE user:1 60
-redis-cli -p 6380 TTL user:1
-redis-cli -p 6380 INFO
+./scripts/run.sh
+```
+
+You can connect with `redis-cli`:
+
+```bash
+redis-cli -p 6379
+```
+
+Or send a request directly:
+
+```bash
+printf '*3\r\n$3\r\nSET\r\n$4\r\nname\r\n$5\r\nVelox\r\n' | nc 127.0.0.1 6379
 ```
 
 ## Configuration
@@ -215,9 +223,8 @@ VeloxDB/
 ## Roadmap
 
 ### Phase 1 — Core
-- [ ] TCP server + RESP protocol
-- [ ] GET, SET, DEL, EXPIRE, TTL
-- [ ] Sharded actor model
+- [x] TCP server + RESP protocol
+- [x] GET, SET, DEL, EXPIRE, TTL
 - [ ] AOF persistence + crash recovery
 
 ### Phase 2 — Performance
@@ -243,6 +250,6 @@ VeloxDB/
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) for details.
+Licensed under the Apache License 2.0. See [`LICENSE`](LICENSE).
 
 ---
