@@ -4,8 +4,7 @@
 
 # VeloxDB
 
-A high-performance, Redis-compatible key-value store written from scratch in C++17.
-> Zero external dependencies — C++17 and POSIX only.
+A high-performance, Redis-compatible key-value store built from scratch in C++17 with zero external dependencies, using only C++17 and POSIX.
 
 ---
 
