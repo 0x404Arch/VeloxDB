@@ -10,5 +10,6 @@ struct command
     std::vector<std::string> args;
 };
 
-// RESP Parser
-std::pair<command*, std::string> parser(std::istream& reader);
+// Pure, incremental RESP parser over a byte buffer. 
+// It knows nothing about I/O or sockets.
+std::pair<command*, std::string> parser(const std::string& buffer, size_t& pos);

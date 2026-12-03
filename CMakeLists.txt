@@ -28,7 +28,6 @@ add_executable(velox ${SOURCES}
   src/utils/time_utils.cpp
   src/utils/logger.hpp
   src/utils/logger.cpp
-  src/server/connection.cpp
   src/server/server.hpp
   src/server/tcp_server.cpp
   src/store/store.hpp
