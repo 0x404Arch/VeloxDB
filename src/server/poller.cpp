@@ -236,9 +236,7 @@ private:
 
 #endif // __linux__ / __APPLE__
 
-// ---------------------------------------------------------------------------
 // Factory: pick the right backend at compile time
-// ---------------------------------------------------------------------------
 std::unique_ptr<Poller> create_poller()
 {
 #ifdef __linux__
