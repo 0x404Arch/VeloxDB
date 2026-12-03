@@ -1,8 +1,15 @@
+<div align="center">
+
+<img src="web/assets/logo.png" width="120" alt="VeloxDB logo" />
+
 # VeloxDB
 
 A high-performance, Redis-compatible key-value store written from scratch in C++17.
-
 > Zero external dependencies — C++17 and POSIX only.
+
+---
+
+</div>
 
 ## Features
 

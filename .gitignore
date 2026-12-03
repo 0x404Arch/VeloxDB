@@ -12,3 +12,7 @@ data/
 
 # Industry standards documentation (C++)
 docs/Industry-Standards-CPP.md
+
+# Data
+data/*
+!data/.gitkeep
