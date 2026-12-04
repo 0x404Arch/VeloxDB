@@ -36,5 +36,10 @@ format-aof aof="data/appendonly.aof":
 test: build
     ctest --test-dir {{build_dir}} --output-on-failure
 
+# Benchmark VeloxDB against a local Redis (starts both servers)
+bench: build
+    ./scripts/benchmark.sh
+
 alias b := build
 alias r := run
+alias t := test

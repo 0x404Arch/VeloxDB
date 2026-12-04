@@ -4,8 +4,14 @@ build/
 # Application or project data
 data/
 
+# Generated benchmark output
+bench/results/
+
 # Environment variables and sensitive configuration
 .env
+
+# Python bytecode
+__pycache__/
 
 # macOS system files
 .DS_Store
