@@ -1,5 +1,6 @@
 #include "persistence/aof.hpp"
 
+#include "config/config.hpp"
 #include "protocol/parser.hpp"
 #include "utils/logger.hpp"
 #include "utils/time_utils.hpp"
@@ -7,7 +8,6 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
-#include <cstdlib>
 #include <fcntl.h>
 #include <string>
 #include <sys/stat.h>
@@ -267,14 +267,10 @@ namespace persistence
 
     } // namespace
 
-    void aof_init()
+    void aof_init(const config::Config& cfg)
     {
-        // Read configuration from the environment
-        const char* path_env = std::getenv("AOF_PATH");
-        const char* mode_env = std::getenv("AOF_SYNC");
-
-        std::string path = path_env ? path_env : "data/appendonly.aof";
-        sync_mode = mode_env ? mode_env : "everysec";
+        const std::string& path = cfg.aof_path;
+        sync_mode = cfg.aof_sync;
 
         // Make sure the parent directory exists
         size_t slash = path.find_last_of('/');

@@ -1,13 +1,14 @@
 #pragma once
 
+#include "config/config.hpp"
 #include "protocol/parser.hpp"
 
 namespace persistence
 {
 
     // Initialize the AOF: open (or create) the append-only file for appending.
-    // Reads AOF_PATH / AOF_SYNC from the environment (defaults: data/appendonly.aof, everysec).
-    void aof_init();
+    // Uses cfg.aof_path and cfg.aof_sync.
+    void aof_init(const config::Config& cfg);
 
     // Append a write command to the AOF file (RESP-encoded).
     // Skipped while replaying (avoids recursive logging) and when the file is closed.

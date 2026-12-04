@@ -1,6 +1,7 @@
 #include "persistence/replay.hpp"
 
 #include "commands/registry.hpp"
+#include "config/config.hpp"
 #include "persistence/aof.hpp"
 #include "protocol/parser.hpp"
 #include "store/store.hpp"
@@ -9,7 +10,6 @@
 
 #include <cctype>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,13 +19,6 @@ namespace persistence
 
     namespace
     {
-
-        // AOF file location (defaults to data/appendonly.aof)
-        const char* aof_path()
-        {
-            const char* env = std::getenv("AOF_PATH");
-            return env ? env : "data/appendonly.aof";
-        }
 
         int hex_value(char c)
         {
@@ -195,12 +188,12 @@ namespace persistence
 
     } // namespace
 
-    void aof_replay(store* s)
+    void aof_replay(store* s, const config::Config& cfg)
     {
-        const char* path = aof_path();
+        const std::string& path = cfg.aof_path;
 
         // Open the AOF file for reading
-        FILE* f = std::fopen(path, "rb");
+        FILE* f = std::fopen(path.c_str(), "rb");
 
         if (!f)
         {
