@@ -18,50 +18,29 @@ endif()
 # Find the system Threads package for multithreading support
 find_package(Threads REQUIRED)
 
-# Recursively collect all .cpp source files from the src directory
-# CONFIGURE_DEPENDS makes CMake reconfigure when source files are added or removed
+# Recursively collect all .cpp source files from the src directory.
+# CONFIGURE_DEPENDS makes CMake reconfigure when source files are added/removed.
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
 
-# Create the executable named 'velox' using the collected source files
-add_executable(velox ${SOURCES}
-  src/utils/string_utils.cpp
-  src/utils/time_utils.cpp
-  src/utils/logger.hpp
-  src/utils/logger.cpp
-  src/server/server.hpp
-  src/server/tcp_server.cpp
-  src/store/store.hpp
-  src/store/item.hpp
-  src/store/store.cpp
-  src/protocol/parser.cpp
-  src/protocol/parser.hpp
-  src/protocol/resp.cpp
-  src/protocol/resp.hpp
-  src/config/config.cpp
-  src/config/config.hpp
-  src/commands/registry.cpp
-  src/commands/registry.hpp
-  src/commands/command.hpp
-  src/commands/get.cpp
-  src/commands/del.cpp
-  src/commands/command.hpp
-  src/commands/set.cpp
-  src/commands/expire.cpp
-  src/commands/ttl.cpp
-  src/persistence/aof.cpp
-  src/persistence/aof.hpp
-  src/persistence/replay.cpp
-  src/persistence/replay.hpp)
+# main.cpp is only used by the executable; everything else is a reusable core
+# library so tests can link against the same code the server runs.
+list(REMOVE_ITEM SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 
-# Add directories where the compiler should search for header files
-# PRIVATE means these include directories are only needed by this target
-target_include_directories(velox PRIVATE src third_party)
+add_library(velox_core STATIC ${SOURCES})
 
-# Link the Threads library to enable multithreading functionality
-target_link_libraries(velox PRIVATE Threads::Threads)
+target_include_directories(velox_core PUBLIC src third_party)
+target_link_libraries(velox_core PUBLIC Threads::Threads)
+target_compile_options(velox_core PRIVATE -Wall -Wextra -O2)
 
-# Enable compiler warnings and optimization
-# -Wall : Enable most common compiler warnings
-# -Wextra: Enable additional compiler warnings
-# -O2   : Enable optimization for better runtime performance
+# Create the executable named 'velox'
+add_executable(velox src/main.cpp)
+target_link_libraries(velox PRIVATE velox_core)
 target_compile_options(velox PRIVATE -Wall -Wextra -O2)
+
+# Tests are built by default but can be disabled with -DVELOX_BUILD_TESTS=OFF
+option(VELOX_BUILD_TESTS "Build VeloxDB tests" ON)
+
+if(VELOX_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
