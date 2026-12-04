@@ -14,7 +14,8 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 
 - Redis-compatible TCP server with RESP request parsing (arrays of bulk strings)
 - Centralized RESP encoder for all replies (simple strings, errors, integers, bulk strings, arrays)
-- Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`
+- Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`, `INFO`
+- Atomic runtime metrics exposed by `INFO` (`server`, `clients`, `memory`, `stats`, `commandstats`, `keyspace`)
 - Single-threaded, non-blocking event loop — one shared store, no cross-thread locking
 - Platform I/O layer: `epoll` on Linux, `kqueue` on macOS
 - Per-connection input/output buffers with pipelined command parsing and partial-write handling
@@ -35,7 +36,7 @@ flowchart TB
         ACCEPT["accept()<br/>register client socket"]
         READ["recv()<br/>append to connection.inbuf"]
         PARSE["Incremental RESP parser<br/>one or more commands per read"]
-        DISPATCH["Command registry<br/>GET / SET / DEL / EXPIRE / TTL"]
+        DISPATCH["Command registry<br/>GET / SET / DEL / EXPIRE / TTL / INFO"]
         WRITE["Append reply to connection.outbuf<br/>non-blocking send() until drained"]
 
         POLLER --> ACCEPT
@@ -102,7 +103,7 @@ sequenceDiagram
     P->>R: parse buffered bytes
     R-->>P: command, or "need more bytes"
     P->>H: handle_command()
-    H->>S: GET / SET / DEL / EXPIRE / TTL
+    H->>S: GET / SET / DEL / EXPIRE / TTL / INFO
     S-->>H: result
     alt successful write command
         H->>A: aof_append()
@@ -124,6 +125,7 @@ A partial command stays in `connection.inbuf` until the rest arrives. Pipelined 
 | `DEL` | `DEL key` | Integer `1` if deleted, `0` otherwise |
 | `EXPIRE` | `EXPIRE key seconds` | Integer `1` if the key exists, `0` otherwise |
 | `TTL` | `TTL key` | `-2` missing key, `-1` no expiry, otherwise seconds |
+| `INFO` | `INFO [section]` | Bulk string of metrics; sections: `server`, `clients`, `memory`, `stats`, `commandstats`, `keyspace` |
 
 Notes:
 
@@ -132,6 +134,57 @@ Notes:
 - `DEL` and `GET` accept exactly one key.
 - `EXPIRE` takes whole seconds; a negative value sets an expiry in the past, so the key is removed on its next access.
 - `TTL` returns at least `1` for a key that still exists with sub-second time remaining.
+- `INFO` with no argument (or `INFO all`) returns every section. Section names are case-insensitive; an unknown section returns an empty bulk string.
+
+### Metrics and `INFO`
+
+Runtime counters are stored in `src/metrics/metrics.hpp` as `std::atomic` values. They
+are updated by the command dispatcher, store, and event loop, then rendered by
+`INFO` as a Redis-style bulk string:
+
+```text
+# Server
+redis_version:7.0.0
+velox_version:1.0.0
+process_id:4242
+tcp_port:6379
+uptime_in_seconds:12
+uptime_in_days:0
+hz:10
+arch_bits:64
+
+# Clients
+connected_clients:1
+total_connections_received:3
+rejected_connections:0
+
+# Memory
+used_memory:128
+used_memory_human:128.00B
+
+# Stats
+total_commands_processed:8
+instantaneous_ops_per_sec:0
+total_net_input_bytes:176
+total_net_output_bytes:120
+keyspace_hits:2
+keyspace_misses:1
+expired_keys:0
+evicted_keys:0
+total_errors:1
+aof_commands_written:2
+
+# Commandstats
+cmdstat_get:calls=2,usec=18,usec_per_call=9.00,errors=0
+cmdstat_set:calls=2,usec=22,usec_per_call=11.00,errors=0
+
+# Keyspace
+db0:keys=2,expires=1,avg_ttl=99000
+```
+
+Counters are atomic so future worker threads or background tasks can update
+them safely. `keyspace_hits`/`keyspace_misses` are recorded by `GET`;
+`expired_keys` is incremented whenever lazy expiry removes a key.
 
 ### RESP wire format
 
@@ -182,6 +235,25 @@ just build   # configure + build
 just run     # build + start the server
 just serve   # start without rebuilding
 ```
+
+### Test
+
+The test suite is a zero-dependency C++17 harness (`tests/test_framework.hpp`)
+registered with CTest. It covers RESP encoding/parsing, the store, every command
+handler including `INFO`, metrics, config, AOF persistence/replay, the
+epoll/kqueue poller, utilities, and an end-to-end server test that forks a real
+`tcp_server` and talks to it over a socket.
+
+```bash
+just test
+
+# or directly:
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+Tests are built by default. Disable them with `-DVELOX_BUILD_TESTS=OFF`.
 
 ### Run
 
@@ -303,15 +375,16 @@ VeloxDB/
 ├── .env.example
 ├── src/
 │   ├── main.cpp              # Load config → create store → replay AOF → open AOF → serve
-│   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL handlers
+│   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL/INFO handlers
 │   ├── config/               # Environment-based configuration (PORT, SHARDS, AOF, RDB)
+│   ├── metrics/              # Atomic runtime counters exposed by INFO
 │   ├── persistence/          # AOF append/init and startup replay
 │   ├── protocol/             # Incremental RESP parser, RESP encoder, and command struct
 │   ├── server/               # TCP event loop + epoll/kqueue poller
 │   ├── store/                # unordered_map store, item + expiry metadata
 │   └── utils/                # Logger, time, string helpers
 ├── web/                      # Landing page
-├── tests/                    # Empty — no test target configured yet
+├── tests/                    # Unit + end-to-end test suite (CTest)
 ├── bench/                    # Empty — benchmarking lives in scripts/
 ├── scripts/                  # run.sh, benchmark.sh, format_aof.py
 ├── data/                     # Runtime output (gitignored)
@@ -333,7 +406,7 @@ VeloxDB/
 - [x] RESP encoder — centralized response formatting
 - [x] Environment-based config (`PORT`, `SHARDS`, RDB settings)
 - [x] Pipeline-aware buffered writer
-- [ ] Atomic metrics + INFO command
+- [x] Atomic metrics + INFO command
 - [ ] Benchmarking vs Redis
 
 ### Phase 3 — Reliability

@@ -32,9 +32,9 @@ rebuild: clean build
 format-aof aof="data/appendonly.aof":
     python3 scripts/format_aof.py {{aof}}
 
-# Placeholder for a future test target
-test:
-    @echo "No test target configured yet."
+# Build and run the test suite
+test: build
+    ctest --test-dir {{build_dir}} --output-on-failure
 
 alias b := build
 alias r := run
