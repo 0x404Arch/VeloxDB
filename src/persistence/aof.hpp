@@ -12,7 +12,8 @@ namespace persistence
 
     // Append a write command to the AOF file (RESP-encoded).
     // Skipped while replaying (avoids recursive logging) and when the file is closed.
-    void aof_append(command* cmd);
+    // Returns true when the command was actually written.
+    bool aof_append(command* cmd);
 
     // Flush buffered writes to disk (fsync).
     void aof_flush();
@@ -22,5 +23,8 @@ namespace persistence
 
     // Disable/enable aof_append (used while replaying the AOF into the store).
     void aof_set_replaying(bool replaying);
+
+    // True while the AOF is being replayed into the store.
+    bool aof_is_replaying();
 
 } // namespace persistence

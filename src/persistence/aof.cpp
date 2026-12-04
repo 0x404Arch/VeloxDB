@@ -214,8 +214,7 @@ namespace persistence
 
             while (pos < buffer.size())
             {
-                while (pos < buffer.size() &&
-                       std::isspace(static_cast<unsigned char>(buffer[pos])))
+                while (pos < buffer.size() && std::isspace(static_cast<unsigned char>(buffer[pos])))
                 {
                     pos++;
                 }
@@ -308,16 +307,16 @@ namespace persistence
         utils::Logger::info("AOF: opened " + path + " (sync=" + sync_mode + ")");
     }
 
-    void aof_append(command* cmd)
+    bool aof_append(command* cmd)
     {
         if (aof_fd < 0 || replaying || cmd == nullptr)
         {
-            return;
+            return false;
         }
 
         // Write one readable line per command to the AOF file
         std::string line = text_encode(cmd);
-        write_all(aof_fd, line);
+        bool ok = write_all(aof_fd, line);
 
         // always mode: fsync before the write is acknowledged to the client
         if (sync_mode == "always")
@@ -335,6 +334,8 @@ namespace persistence
                 last_fsync_ms = now;
             }
         }
+
+        return ok;
     }
 
     void aof_flush()
@@ -363,6 +364,11 @@ namespace persistence
     void aof_set_replaying(bool replaying_)
     {
         replaying = replaying_;
+    }
+
+    bool aof_is_replaying()
+    {
+        return replaying;
     }
 
 } // namespace persistence
