@@ -1,38 +1,45 @@
-#include "server/server.hpp"
 #include "commands/registry.hpp"
 #include "protocol/parser.hpp"
 #include "server/poller.hpp"
+#include "server/server.hpp"
 #include "store/store.hpp"
 #include "utils/logger.hpp"
 
 #include <arpa/inet.h>
+#include <csignal>
+#include <cstring>
 #include <fcntl.h>
+#include <memory>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
-
-#include <memory>
 #include <unordered_map>
 #include <utility>
 
-namespace {
-
-void set_nonblocking(int fd)
+namespace
 {
-    int flags = fcntl(fd, F_GETFL, 0);
 
-    if (flags < 0)
+    void set_nonblocking(int fd)
     {
-        return;
-    }
+        int flags = fcntl(fd, F_GETFL, 0);
 
-    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-}
+        if (flags < 0)
+        {
+            return;
+        }
+
+        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
 
 } // namespace
 
 void tcp_server(store* s)
 {
+    // Writing to a socket whose peer has gone away raises SIGPIPE, whose
+    // default action is to terminate the process. We want send() to return
+    // EPIPE and handle it as a normal disconnect instead.
+    std::signal(SIGPIPE, SIG_IGN);
+
     // Create TCP socket
     int server_socket = socket(AF_INET, SOCK_STREAM, 0);
 
@@ -71,7 +78,7 @@ void tcp_server(store* s)
     {
         utils::Logger::error("Error listening");
         close(server_socket);
-        
+
         return;
     }
 
@@ -97,7 +104,7 @@ void tcp_server(store* s)
     while (true)
     {
         int nfds = poller->wait(events, 64, -1);
-        
+
         if (nfds < 0)
         {
             utils::Logger::error("Error waiting on poller");
@@ -155,6 +162,7 @@ void tcp_server(store* s)
             if (ev & POLL_READ)
             {
                 char buffer[4096];
+                bool peer_eof = false;
 
                 while (true)
                 {
@@ -166,8 +174,9 @@ void tcp_server(store* s)
                     }
                     if (bytes_read == 0)
                     {
-                        // Client disconnected
-                        c.closed = true;
+                        // Peer performed a graceful shutdown (FIN). We can still
+                        // execute commands already buffered and send their replies.
+                        peer_eof = true;
                         break;
                     }
                     if (errno == EAGAIN || errno == EWOULDBLOCK)
@@ -178,9 +187,23 @@ void tcp_server(store* s)
                     {
                         continue;
                     }
-                    utils::Logger::error("Read error or client disconnected");
+
+                    // A reset/abort is routine client churn, not a server fault.
+                    if (errno == ECONNRESET || errno == ECONNABORTED)
+                    {
+                        utils::Logger::debug(std::string("Client reset connection: ") +
+                                             std::strerror(errno));
+                    }
+                    else
+                    {
+                        utils::Logger::error(std::string("Read error: ") + std::strerror(errno));
+                    }
+
                     c.closed = true;
-                    
+
+                    // The peer is gone, so pending replies cannot be delivered.
+                    c.outbuf.clear();
+                    c.out_written = 0;
                     break;
                 }
 
@@ -210,9 +233,10 @@ void tcp_server(store* s)
                     c.inbuf.erase(0, pos);
                 }
 
-                if (!c.outbuf.empty())
+                if (peer_eof)
                 {
-                    poller->modify(fd, POLL_READ | POLL_WRITE);
+                    // No more input will arrive; flush queued replies then close.
+                    c.closed = true;
                 }
             }
 
@@ -221,10 +245,8 @@ void tcp_server(store* s)
             {
                 while (c.out_written < c.outbuf.size())
                 {
-                    ssize_t bytes_sent = send(fd,
-                                              c.outbuf.c_str() + c.out_written,
-                                              c.outbuf.size() - c.out_written,
-                                              0);
+                    ssize_t bytes_sent = send(
+                        fd, c.outbuf.c_str() + c.out_written, c.outbuf.size() - c.out_written, 0);
                     if (bytes_sent > 0)
                     {
                         c.out_written += static_cast<size_t>(bytes_sent);
@@ -242,8 +264,22 @@ void tcp_server(store* s)
                     {
                         continue;
                     }
-                    utils::Logger::error("Server write error");
+
+                    if (errno == EPIPE || errno == ECONNRESET)
+                    {
+                        utils::Logger::debug(std::string("Client went away while writing: ") +
+                                             std::strerror(errno));
+                    }
+                    else
+                    {
+                        utils::Logger::error(std::string("Write error: ") + std::strerror(errno));
+                    }
+
+                    // Stop retrying a dead socket; otherwise POLL_WRITE keeps
+                    // firing and this loop spins forever.
                     c.closed = true;
+                    c.outbuf.clear();
+                    c.out_written = 0;
                     break;
                 }
 
@@ -252,18 +288,37 @@ void tcp_server(store* s)
                     // Outbound buffer fully drained
                     c.outbuf.clear();
                     c.out_written = 0;
-
-                    if (c.closed)
-                    {
-                        poller->remove(fd);
-                        close(fd);
-                        conns.erase(it);
-                        continue;
-                    }
-
-                    // Go back to read-only monitoring
-                    poller->modify(fd, POLL_READ);
                 }
+            }
+
+            // Single teardown point: once the peer is gone and nothing is left
+            // to send, unregister and release the socket exactly once. This
+            // also covers clean disconnects, which previously leaked the fd and
+            // left kqueue spinning on a permanent EOF.
+            if (c.closed)
+            {
+                if (c.out_written >= c.outbuf.size())
+                {
+                    poller->remove(fd);
+                    close(fd);
+                    conns.erase(it);
+                    continue;
+                }
+
+                // Half-closed peer: stop watching for reads, just flush the reply.
+                poller->modify(fd, POLL_WRITE);
+                continue;
+            }
+
+            // Keep the socket writable while responses are pending; once the
+            // outbound buffer is empty, stop watching for writability.
+            if (!c.outbuf.empty())
+            {
+                poller->modify(fd, POLL_READ | POLL_WRITE);
+            }
+            else if (ev & POLL_WRITE)
+            {
+                poller->modify(fd, POLL_READ);
             }
         }
     }
