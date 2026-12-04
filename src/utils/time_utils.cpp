@@ -1,7 +1,9 @@
 #include "time_utils.hpp"
 
+#include <charconv>
 #include <iomanip>
 #include <sstream>
+#include <system_error>
 
 namespace utils {
     long long currentTimestamp() {
@@ -34,6 +36,24 @@ namespace utils {
         return oss.str();
     }
 
+    std::string formatTimestamp(long long timestamp) {
+        std::time_t time = static_cast<std::time_t>(timestamp);
+
+        std::tm tm{};
+
+        #ifdef _WIN32
+                localtime_s(&tm, &time);
+        #else
+                localtime_r(&time, &tm);
+        #endif
+
+        std::ostringstream oss;
+
+        oss << std::put_time(&tm, "%Y-%m-%d %H:%M:%S");
+
+        return oss.str();
+    }
+
     double elapsedMs(std::chrono::steady_clock::time_point start,
                      std::chrono::steady_clock::time_point end) {
         return std::chrono::duration<double, std::milli>(end - start).count();
@@ -41,15 +61,21 @@ namespace utils {
 
     // parse seconds
     bool parseSeconds(const std::string& str, int& seconds) {
-        size_t pos;
-
-        try {
-            seconds = std::stoi(str, &pos);
-        } catch (const std::exception&) {
+        if (str.empty()) {
             return false;
         }
 
-        // Reject input like "12abc"
-        return pos == str.size();
+        int value = 0;
+        const char* begin = str.data();
+        const char* end = begin + str.size();
+
+        const auto result = std::from_chars(begin, end, value);
+
+        if (result.ec != std::errc() || result.ptr != end) {
+            return false;
+        }
+
+        seconds = value;
+        return true;
     }
 } // namespace utils

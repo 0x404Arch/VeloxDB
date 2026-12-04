@@ -86,6 +86,9 @@ void tcp_server(store* s, const config::Config& cfg)
 
     utils::Logger::info("Server started on :" + std::to_string(cfg.port) + " (poll)");
 
+    // Expose the actual listening port through INFO.
+    s->stats.tcp_port.store(cfg.port, std::memory_order_relaxed);
+
     // Platform poller (epoll on Linux, kqueue on macOS)
     std::unique_ptr<Poller> poller = create_poller();
     if (!poller)
@@ -136,6 +139,7 @@ void tcp_server(store* s, const config::Config& cfg)
                             continue;
                         }
                         utils::Logger::error("Error accepting connection");
+                        s->stats.rejected_connections.fetch_add(1, std::memory_order_relaxed);
 
                         break;
                     }
@@ -146,6 +150,9 @@ void tcp_server(store* s, const config::Config& cfg)
                     c.fd = client_fd;
                     conns.emplace(client_fd, std::move(c));
                     poller->add(client_fd, POLL_READ);
+
+                    s->stats.total_connections_received.fetch_add(1, std::memory_order_relaxed);
+                    s->stats.connected_clients.fetch_add(1, std::memory_order_relaxed);
                 }
 
                 continue;
@@ -172,6 +179,8 @@ void tcp_server(store* s, const config::Config& cfg)
                     if (bytes_read > 0)
                     {
                         c.inbuf.append(buffer, static_cast<size_t>(bytes_read));
+                        s->stats.total_net_input_bytes.fetch_add(static_cast<long long>(bytes_read),
+                                                                 std::memory_order_relaxed);
                         continue;
                     }
                     if (bytes_read == 0)
@@ -252,6 +261,8 @@ void tcp_server(store* s, const config::Config& cfg)
                     if (bytes_sent > 0)
                     {
                         c.out_written += static_cast<size_t>(bytes_sent);
+                        s->stats.total_net_output_bytes.fetch_add(
+                            static_cast<long long>(bytes_sent), std::memory_order_relaxed);
                         continue;
                     }
                     if (bytes_sent == 0)
@@ -304,6 +315,7 @@ void tcp_server(store* s, const config::Config& cfg)
                     poller->remove(fd);
                     close(fd);
                     conns.erase(it);
+                    s->stats.connected_clients.fetch_sub(1, std::memory_order_relaxed);
                     continue;
                 }
 
