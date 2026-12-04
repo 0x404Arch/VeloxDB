@@ -1,6 +1,7 @@
 #include "commands/registry.hpp"
 
 #include "commands/command.hpp"
+#include "persistence/aof.hpp"
 #include "protocol/parser.hpp"
 #include "store/store.hpp"
 #include "utils/string_utils.hpp"
@@ -32,5 +33,15 @@ std::string handle_command(store* s, std::pair<command*, std::string> cmd)
     }
 
     // Execute handler
-    return it->second(s, cmd.first->args);
+    std::string response = it->second(s, cmd.first->args);
+
+    // Log successful write commands to the AOF for crash recovery
+    bool is_write = command_name == "SET" || command_name == "DEL" || command_name == "EXPIRE";
+
+    if (is_write && !response.empty() && response[0] != '-')
+    {
+        persistence::aof_append(cmd.first);
+    }
+
+    return response;
 }
