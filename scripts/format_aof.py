@@ -3,7 +3,7 @@
 
 VeloxDB stores one command per line in the readable format:
 
-    # VeloxDB AOF v2
+    # VeloxDB AOF
     SET user:1 alice
     DEL temp
     EXPIRE user:1 1000
@@ -31,7 +31,7 @@ import argparse
 import sys
 from pathlib import Path
 
-HEADER = "# VeloxDB AOF v2"
+HEADER = "# VeloxDB AOF"
 
 
 def read_legacy_resp(text: str) -> list[list[str]]:
