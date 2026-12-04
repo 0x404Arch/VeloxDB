@@ -43,7 +43,11 @@ add_executable(velox ${SOURCES}
   src/commands/command.hpp
   src/commands/set.cpp
   src/commands/expire.cpp
-  src/commands/ttl.cpp)
+  src/commands/ttl.cpp
+  src/persistence/aof.cpp
+  src/persistence/aof.hpp
+  src/persistence/replay.cpp
+  src/persistence/replay.hpp)
 
 # Add directories where the compiler should search for header files
 # PRIVATE means these include directories are only needed by this target

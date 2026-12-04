@@ -135,6 +135,14 @@ cmake -S . -B build
 cmake --build build -j
 ```
 
+Or use the provided `justfile`:
+
+```bash
+just build   # configure + build
+just run     # build + start the server
+just serve   # start without rebuilding
+```
+
 ### Run
 
 ```bash
@@ -183,6 +191,25 @@ All settings are optional environment variables.
 | `always` | `fsync` before replying | No acknowledged write is lost | Slowest |
 | `everysec` | `fsync` once per second | Up to ~1 second of writes lost on crash | Balanced |
 | `no` | Leave flushing to the OS | OS-dependent | Fastest |
+
+### AOF format
+
+The append-only file stores one human-readable command per line:
+
+```text
+# VeloxDB AOF v2
+SET user:1 alice
+DEL temp
+EXPIRE user:1 1000
+```
+
+Arguments containing spaces, quotes, backslashes, or control characters are
+double-quoted and escaped (`\"`, `\\`, `\n`, `\xNN`). Legacy RESP-encoded AOF
+files are converted automatically on startup. You can also format one manually:
+
+```bash
+just format-aof data/appendonly.aof
+```
 
 ## Benchmarks
 
