@@ -4,7 +4,7 @@
 
 # VeloxDB
 
-A high-performance, Redis-compatible key-value store built from scratch in C++17 with zero external dependencies, using only C++17 and POSIX.
+A Redis-compatible key-value store built from scratch in C++17 with zero external dependencies, using only C++17 and POSIX.
 
 ---
 
@@ -12,16 +12,15 @@ A high-performance, Redis-compatible key-value store built from scratch in C++17
 
 ## Features
 
-- Redis-compatible TCP server (RESP protocol)
-- Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`, `INFO`
-- FNV-1a sharding across N shards
-- Single-threaded actor per shard — no locks on shard data
-- Thread-per-connection handling with pipelined, buffered writes
+- Redis-compatible TCP server with RESP request parsing (arrays of bulk strings)
+- Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`
+- Single-threaded, non-blocking event loop — one shared store, no cross-thread locking
+- Platform I/O layer: `epoll` on Linux, `kqueue` on macOS
+- Per-connection input/output buffers with pipelined command parsing and partial-write handling
+- Lazy TTL expiry on key access
 - AOF persistence with `always`, `everysec`, and `no` fsync modes
-- RDB snapshots (JSON) for fast restarts
-- Lazy and active TTL expiry
-- Atomic metrics exposed through `INFO`
-- Environment-based configuration with sensible defaults
+- Human-readable, one-command-per-line AOF with automatic legacy RESP migration
+- Crash recovery by replaying the AOF at startup
 
 ## Architecture
 
@@ -29,92 +28,131 @@ A high-performance, Redis-compatible key-value store built from scratch in C++17
 flowchart TB
     CLIENT["redis-cli / Redis clients"]
 
-    subgraph NET["Network"]
-        ACCEPTOR["Acceptor thread<br/>accept() and spawn"]
-        CONN["Connection thread — one per client<br/>recv → RESP parse → route<br/>collect replies → buffered send"]
+    subgraph LOOP["Single-threaded event loop"]
+        POLLER["Poller<br/>epoll (Linux) / kqueue (macOS)"]
+        ACCEPT["accept()<br/>register client socket"]
+        READ["recv()<br/>append to connection.inbuf"]
+        PARSE["Incremental RESP parser<br/>one or more commands per read"]
+        DISPATCH["Command registry<br/>GET / SET / DEL / EXPIRE / TTL"]
+        WRITE["Append reply to connection.outbuf<br/>non-blocking send() until drained"]
+
+        POLLER --> ACCEPT
+        POLLER --> READ
+        READ --> PARSE
+        PARSE --> DISPATCH
+        DISPATCH --> WRITE
+        WRITE --> POLLER
     end
 
-    CLIENT --> ACCEPTOR
-    ACCEPTOR -->|"socket"| CONN
+    CLIENT <-->|"TCP :6379"| POLLER
 
-    subgraph STORE["Sharded store — one actor per shard"]
-        Q["Per-shard task queue"]
-        SHARD["Shard thread<br/>owns its hash map<br/>single-threaded, no locks"]
-        Q --> SHARD
+    subgraph STORE["In-memory store"]
+        MAP["unordered_map&lt;string, item&gt;<br/>owned by the event-loop thread"]
+        EXP["Lazy expiry<br/>item.expiry_at vs now"]
+        MAP --- EXP
     end
 
-    CONN -->|"fnv1a(key) % SHARDS"| Q
-    SHARD -->|"reply"| CONN
+    DISPATCH <-->|"read / write"| MAP
+    DISPATCH -->|"successful write commands"| AOF["AOF append<br/>synchronous write()"]
+    AOF -->|"always: fsync before reply"| DISK[("appendonly.aof")]
+    AOF -->|"everysec: fsync at most once per second"| DISK
+    AOF -->|"no: leave flushing to the OS"| DISK
 
-    subgraph PERSIST["Persistence"]
-        AOF["AOF writer thread<br/>always / everysec / no"]
-        AOF_FILE[("appendonly.aof")]
-        SNAP["Snapshot coordinator<br/>temp file → atomic rename"]
-        RDB_FILE[("dump.json")]
-        AOF --> AOF_FILE
-        SNAP --> RDB_FILE
+    subgraph STARTUP["Startup"]
+        MAIN["main()"]
+        NEW["new_store()"]
+        REPLAY["aof_replay()<br/>replay existing commands"]
+        INIT["aof_init()<br/>open/create + legacy migration"]
+        SERVE["tcp_server()"]
+        MAIN --> NEW --> REPLAY --> INIT --> SERVE
     end
 
-    SHARD -->|"write commands"| AOF
-    AOF -.->|"fsync ack (always)"| SHARD
-    SHARD -->|"serialize own map"| SNAP
+    REPLAY -.->|"rebuilds state"| MAP
+    INIT -.->|"opens"| DISK
+    SERVE --> POLLER
 
-    BG["Background scheduler<br/>1s expiry tick<br/>RDB interval"]
-    BG -->|"tick / snapshot task"| Q
-
-    RDB_FILE -.->|"load at startup"| SHARD
-    AOF_FILE -.->|"replay at startup"| SHARD
-
-    classDef net fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef shard fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef io fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef store fill:#dcfce7,stroke:#16a34a,color:#14532d
     classDef persist fill:#fef3c7,stroke:#d97706,color:#78350f
-    classDef bg fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    classDef startup fill:#f3e8ff,stroke:#9333ea,color:#581c87
 
-    class ACCEPTOR,CONN net
-    class Q,SHARD shard
-    class AOF,AOF_FILE,SNAP,RDB_FILE persist
-    class BG bg
+    class POLLER,ACCEPT,READ,PARSE,DISPATCH,WRITE io
+    class MAP,EXP store
+    class AOF,DISK persist
+    class MAIN,NEW,REPLAY,INIT,SERVE startup
 ```
 
-### GET
+> **Design note:** the current implementation is a single-threaded event loop over one shared `unordered_map`. There is no sharding, per-shard actor thread, AOF writer thread, RDB snapshotter, or background scheduler yet. Those are roadmap items.
 
-```bash
-redis-cli -p 6379 GET user:1
+### Request lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as Poller / event loop
+    participant R as RESP parser
+    participant H as Command registry
+    participant S as Store
+    participant A as AOF
+
+    C->>P: TCP request bytes
+    P->>P: append to connection.inbuf
+    P->>R: parse buffered bytes
+    R-->>P: command, or "need more bytes"
+    P->>H: handle_command()
+    H->>S: GET / SET / DEL / EXPIRE / TTL
+    S-->>H: result
+    alt successful write command
+        H->>A: aof_append()
+        A-->>H: fsync (always mode only)
+    end
+    H-->>P: RESP reply
+    P->>P: append to connection.outbuf
+    P-->>C: non-blocking send()
 ```
 
-When the key exists, VeloxDB returns a RESP bulk string. When it does not exist, it returns a RESP null bulk string.
+A partial command stays in `connection.inbuf` until the rest arrives. Pipelined commands are parsed and executed one after another from the same read, and replies accumulate in `connection.outbuf` until the socket is writable.
 
-### DEL
+### Command reference
 
-```bash
+| Command | Syntax | Reply |
+|---------|--------|-------|
+| `GET` | `GET key` | Bulk string, or null bulk string (`$-1`) when missing |
+| `SET` | `SET key value` | `+OK` |
+| `DEL` | `DEL key` | Integer `1` if deleted, `0` otherwise |
+| `EXPIRE` | `EXPIRE key seconds` | Integer `1` if the key exists, `0` otherwise |
+| `TTL` | `TTL key` | `-2` missing key, `-1` no expiry, otherwise seconds |
+
+Notes:
+
+- Command names are case-insensitive.
+- `SET` has no options (`EX`, `PX`, `NX`, `XX`, etc. are not implemented).
+- `DEL` and `GET` accept exactly one key.
+- `EXPIRE` takes whole seconds; a negative value sets an expiry in the past, so the key is removed on its next access.
+- `TTL` returns at least `1` for a key that still exists with sub-second time remaining.
+
+### RESP wire format
+
+Requests are RESP arrays of bulk strings. For example, `SET foo bar` is:
+
+```text
 *3\r\n$3\r\nSET\r\n$3\r\nfoo\r\n$3\r\nbar\r\n
 ```
 
-- `*3` → "an array of 3 elements is coming"
-- `$3` → "next string is 3 bytes long"
-- `SET` → the actual value (3 bytes, as promised)
-- `\r\n` → delimiter, marks end of each part
-- `$3` → "next string is 3 bytes long"
-- `foo` → the actual value
-- `$3` → "next string is 3 bytes long"
-- `bar` → the actual value
+- `*3` → an array of 3 elements follows
+- `$3` → the next bulk string is 3 bytes long
+- `SET` → the command name (3 bytes)
+- `$3` / `foo` → the key (3 bytes)
+- `$3` / `bar` → the value (3 bytes)
+- `\r\n` → delimiter marking the end of each part
 
-So `*` means array, `$` means a string with a known length.
+`DEL foo` is the same shape with two elements:
 
-**Request lifecycle**
+```text
+*2\r\n$3\r\nDEL\r\n$3\r\nfoo\r\n
+```
 
-1. The acceptor accepts a socket and starts a dedicated connection thread.
-2. The connection thread parses every complete RESP command in its read buffer; partial data stays buffered.
-3. Each command is routed by `fnv1a(key) % SHARDS` to the owning shard's queue.
-4. The shard thread applies it to its private map (checking lazy expiry first) and returns the reply.
-5. Write commands are forwarded to the AOF writer. In `always` mode, the reply waits for the fsync ack.
-6. The connection thread batches replies and calls `send` once per batch.
-
-**Background work**
-
-- **Active expiry:** every second, each shard receives a tick task and deletes its expired keys.
-- **RDB snapshot:** on an interval, each shard serializes its own map; the coordinator writes a temp file and atomically renames it to `dump.json`.
-- **Startup:** load the RDB snapshot, then replay the AOF on top without re-appending.
+Inline commands (plain `GET foo\r\n` without the RESP array header) are **not** supported.
 
 ## Getting Started
 
@@ -151,7 +189,7 @@ set -a; source .env; set +a
 ./build/velox
 ```
 
-VeloxDB starts on `0.0.0.0:6379`.
+> VeloxDB listens on `0.0.0.0:6379`. The port is currently hard-coded, so `PORT` in `.env` has no effect yet.
 
 The supplied run script performs a configure/build cycle and starts the server:
 
@@ -159,7 +197,7 @@ The supplied run script performs a configure/build cycle and starts the server:
 ./scripts/run.sh
 ```
 
-You can connect with `redis-cli`:
+Connect with `redis-cli`:
 
 ```bash
 redis-cli -p 6379
@@ -173,23 +211,28 @@ printf '*3\r\n$3\r\nSET\r\n$4\r\nname\r\n$5\r\nVelox\r\n' | nc 127.0.0.1 6379
 
 ## Configuration
 
-All settings are optional environment variables.
+Only the AOF settings are currently read by the server.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PORT` | `6380` | TCP port (avoids clashing with a local Redis on 6379) |
-| `SHARDS` | `4` | Number of shards; each runs on its own thread |
 | `AOF_SYNC` | `everysec` | `always`, `everysec`, or `no` |
 | `AOF_PATH` | `data/appendonly.aof` | Append-only file location |
-| `RDB_PATH` | `data/dump.json` | Snapshot file location |
-| `RDB_INTERVAL` | `60` | Seconds between snapshots (`0` disables) |
+
+The following variables appear in `.env.example` but are **not wired up yet**:
+
+| Variable | Declared default | Status |
+|----------|------------------|--------|
+| `PORT` | `6380` | Ignored — the server always binds `6379` |
+| `SHARDS` | `4` | Reserved for future sharding |
+| `RDB_PATH` | `data/dump.json` | Reserved for future snapshots |
+| `RDB_INTERVAL` | `60` | Reserved for future snapshots |
 
 **AOF sync modes**
 
 | Mode | Behavior | Durability | Speed |
 |------|----------|------------|-------|
-| `always` | `fsync` before replying | No acknowledged write is lost | Slowest |
-| `everysec` | `fsync` once per second | Up to ~1 second of writes lost on crash | Balanced |
+| `always` | `fsync` inline before the reply is queued | No acknowledged write is lost | Slowest |
+| `everysec` | `fsync` inline at most once per second, on the next write | Up to ~1 second of writes lost on crash | Balanced |
 | `no` | Leave flushing to the OS | OS-dependent | Fastest |
 
 ### AOF format
@@ -204,30 +247,48 @@ EXPIRE user:1 1000
 ```
 
 Arguments containing spaces, quotes, backslashes, or control characters are
-double-quoted and escaped (`\"`, `\\`, `\n`, `\xNN`). Legacy RESP-encoded AOF
-files are converted automatically on startup. You can also format one manually:
+double-quoted and escaped (`\"`, `\\`, `\n`, `\r`, `\t`, `\xNN`). Legacy
+RESP-encoded AOF files are converted automatically on startup. You can also
+format one manually:
 
 ```bash
 just format-aof data/appendonly.aof
 ```
 
+### Recovery
+
+On startup VeloxDB:
+
+1. Creates an empty store (`new_store()`).
+2. Replays `AOF_PATH` into it, suppressing re-appends while replaying.
+3. Opens the AOF for appending, creating it with a header if needed.
+4. Starts the TCP event loop.
+
 ## Benchmarks
 
 > Numbers are placeholders — fill them in after running the commands below on your hardware.
 
-| Workload | Redis (ops/sec) | VeloxDB (ops/sec) |
-|----------|-----------------|-------------------|
-| SET, no pipeline (`-P 1`) | TBD | TBD |
-| GET, no pipeline (`-P 1`) | TBD | TBD |
-| SET, pipelined (`-P 16`) | TBD | TBD |
-| GET, pipelined (`-P 16`) | TBD | TBD |
+|      Workload              | Redis (ops/sec) | VeloxDB (ops/sec) |
+|----------------------------|-----------------|-------------------|
+| SET, no pipeline (`-P 1`)  | TBD             | TBD               |
+| GET, no pipeline (`-P 1`)  | TBD             | TBD               |
+| SET, pipelined (`-P 16`)   | TBD             | TBD               |
+| GET, pipelined (`-P 16`)   | TBD             | TBD               |
+
+VeloxDB always binds `:6379`, so run Redis on a different port for comparison (the provided script assumes `:6380`):
 
 ```bash
-# VeloxDB on :6380, Redis on :6379
-redis-benchmark -p 6380 -t set,get -n 500000 -c 50 -P 1
-redis-benchmark -p 6380 -t set,get -n 500000 -c 50 -P 16
-redis-benchmark -p 6379 -t set,get -n 500000 -c 50 -P 1
-redis-benchmark -p 6379 -t set,get -n 500000 -c 50 -P 16
+# VeloxDB on :6379, Redis on :6380
+redis-benchmark -p 6379 -t set,get -n 100000 -c 50 -P 1
+redis-benchmark -p 6380 -t set,get -n 100000 -c 50 -P 1
+redis-benchmark -p 6379 -t set,get -n 100000 -c 50 -P 16
+redis-benchmark -p 6380 -t set,get -n 100000 -c 50 -P 16
+```
+
+Or run the wrapper:
+
+```bash
+./scripts/benchmark.sh
 ```
 
 ## Project Structure
@@ -235,22 +296,23 @@ redis-benchmark -p 6379 -t set,get -n 500000 -c 50 -P 16
 ```text
 VeloxDB/
 ├── CMakeLists.txt
+├── justfile
+├── .env.example
 ├── src/
-│   ├── main.cpp              # Load config → recover → start server
-│   ├── config/               # Environment-based config
-│   ├── server/               # Acceptor, connections, buffered writer
-│   ├── protocol/             # RESP parser and encoder
-│   ├── commands/             # Command registry and handlers
-│   ├── store/                # FNV hash, shards, task queues
-│   ├── expiry/               # Active expiry
-│   ├── persistence/          # AOF and RDB
-│   ├── metrics/              # Atomic counters
+│   ├── main.cpp              # Create store → replay AOF → open AOF → serve
+│   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL handlers
+│   ├── persistence/          # AOF append/init and startup replay
+│   ├── protocol/             # Incremental RESP parser and command struct
+│   ├── server/               # TCP event loop + epoll/kqueue poller
+│   ├── store/                # unordered_map store, item + expiry metadata
 │   └── utils/                # Logger, time, string helpers
 ├── web/                      # Landing page
-├── tests/                    # Unit and integration tests
-├── scripts/                  # run.sh, benchmark.sh
+├── tests/                    # Empty — no test target configured yet
+├── bench/                    # Empty — benchmarking lives in scripts/
+├── scripts/                  # run.sh, benchmark.sh, format_aof.py
 ├── data/                     # Runtime output (gitignored)
-└── third_party/              # Vendored JSON header
+├── docs/                     # Notes and standards documentation
+└── third_party/              # Vendored json.hpp (not currently used)
 ```
 
 ## Roadmap
@@ -258,12 +320,15 @@ VeloxDB/
 ### Phase 1 — Core
 - [x] TCP server + RESP protocol
 - [x] GET, SET, DEL, EXPIRE, TTL
-- [ ] AOF persistence + crash recovery
+- [x] Lazy TTL expiry
+- [x] AOF persistence + crash recovery
+- [x] Pipelined parsing + buffered non-blocking writes
+- [x] epoll/kqueue I/O abstraction
 
 ### Phase 2 — Performance
 - [ ] RESP encoder — centralized response formatting
-- [ ] Environment-based config
-- [ ] Pipeline-aware buffered writer
+- [ ] Environment-based config (`PORT`, `SHARDS`, RDB settings)
+- [x] Pipeline-aware buffered writer
 - [ ] Atomic metrics + INFO command
 - [ ] Benchmarking vs Redis
 
@@ -271,7 +336,7 @@ VeloxDB/
 - [ ] Active TTL expiry — background scanner per shard
 - [ ] Queue-based AOF writer — dedicated thread, three sync modes
 - [ ] RDB snapshotting — atomic JSON dump, configurable interval
-- [ ] Consistent hashing — reshard without restart
+- [ ] Sharding — consistent hashing, reshard without restart
 - [ ] Replication — primary-replica model
 - [ ] Cluster mode
 
