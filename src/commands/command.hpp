@@ -20,3 +20,6 @@ std::string expiry_command_handler(store* s, std::vector<std::string> args);
 // TTL command handler
 std::string ttl_command_handler(store* s, std::vector<std::string> args);
 
+// INFO command handler
+std::string info_command_handler(store* s, std::vector<std::string> args);
+

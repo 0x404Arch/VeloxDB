@@ -20,6 +20,7 @@ inline std::unordered_map<std::string, handler_func> registry = {
     {"DEL", del_command_handler},
     {"EXPIRE", expiry_command_handler},
     {"TTL", ttl_command_handler},
+    {"INFO", info_command_handler},
 };
 
 // Command handler

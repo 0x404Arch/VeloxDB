@@ -20,8 +20,11 @@ std::string get_command_handler(store* s, std::vector<std::string> args)
     // Missing keys are a null bulk string
     if (!ok)
     {
+        s->stats.keyspace_misses.fetch_add(1, std::memory_order_relaxed);
         return resp::null_bulk_string();
     }
+
+    s->stats.keyspace_hits.fetch_add(1, std::memory_order_relaxed);
 
     return resp::bulk_string(utils::bytesToString(val.value));
 }

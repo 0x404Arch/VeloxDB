@@ -36,6 +36,7 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
     if (remainingMs <= 0)
     {
         del(key, s);
+        s->stats.expired_keys.fetch_add(1, std::memory_order_relaxed);
         return resp::integer(-2);
     }
 
