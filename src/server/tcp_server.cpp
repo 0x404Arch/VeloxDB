@@ -1,5 +1,7 @@
 #include "commands/registry.hpp"
+#include "config/config.hpp"
 #include "protocol/parser.hpp"
+#include "protocol/resp.hpp"
 #include "server/poller.hpp"
 #include "server/server.hpp"
 #include "store/store.hpp"
@@ -33,7 +35,7 @@ namespace
 
 } // namespace
 
-void tcp_server(store* s)
+void tcp_server(store* s, const config::Config& cfg)
 {
     // Writing to a socket whose peer has gone away raises SIGPIPE, whose
     // default action is to terminate the process. We want send() to return
@@ -57,15 +59,15 @@ void tcp_server(store* s)
     set_nonblocking(server_socket);
 
     // Configure server address
-    // Port 6379 is the default TCP port that the Redis server listens on for incoming connections
-    // from clients
+    // Port defaults to 6379 (the standard Redis port) and can be overridden
+    // with the PORT environment variable.
     sockaddr_in server_addr{};
 
     server_addr.sin_family = AF_INET;
-    server_addr.sin_port = htons(6379);
+    server_addr.sin_port = htons(static_cast<uint16_t>(cfg.port));
     server_addr.sin_addr.s_addr = INADDR_ANY;
 
-    // Bind socket to port 6379
+    // Bind socket to the configured port
     if (bind(server_socket, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0)
     {
         utils::Logger::error("Error binding socket");
@@ -82,7 +84,7 @@ void tcp_server(store* s)
         return;
     }
 
-    utils::Logger::info("Server started on :6379 (poll)");
+    utils::Logger::info("Server started on :" + std::to_string(cfg.port) + " (poll)");
 
     // Platform poller (epoll on Linux, kqueue on macOS)
     std::unique_ptr<Poller> poller = create_poller();
@@ -219,7 +221,7 @@ void tcp_server(store* s)
                         if (!err.empty())
                         {
                             // Protocol error: queue an error response and close after drain
-                            c.outbuf += "-ERR " + err + "\r\n";
+                            c.outbuf += resp::error("ERR " + err);
                             c.closed = true;
                         }
                         break; // incomplete (wait for more bytes) or done
