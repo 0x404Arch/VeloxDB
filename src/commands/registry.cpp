@@ -3,6 +3,7 @@
 #include "commands/command.hpp"
 #include "persistence/aof.hpp"
 #include "protocol/parser.hpp"
+#include "protocol/resp.hpp"
 #include "store/store.hpp"
 #include "utils/string_utils.hpp"
 
@@ -16,7 +17,7 @@ std::string handle_command(store* s, std::pair<command*, std::string> cmd)
     // checks whether the incoming command is valid
     if (cmd.first == nullptr || cmd.second.empty())
     {
-        return "-ERR empty command\r\n";
+        return resp::error("ERR empty command");
     }
 
     // Convert command name to uppercase (commands are case-insensitive)
@@ -29,7 +30,7 @@ std::string handle_command(store* s, std::pair<command*, std::string> cmd)
     // if command isn't registered - returns unknown command
     if (it == registry.end())
     {
-        return "-ERR unknown command\r\n";
+        return resp::error("ERR unknown command");
     }
 
     // Execute handler

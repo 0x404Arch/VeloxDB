@@ -1,3 +1,4 @@
+#include "protocol/resp.hpp"
 #include "store/store.hpp"
 #include "utils/time_utils.hpp"
 
@@ -9,7 +10,7 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
     // TTL takes exactly 1 argument
     if (args.size() != 1)
     {
-        return "-ERR wrong number of arguments for 'ttl' command\r\n";
+        return resp::error("ERR wrong number of arguments for 'ttl' command");
     }
 
     // Look up the key in the store
@@ -19,13 +20,13 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
     auto [item, ok] = get(key, s);
     if (!ok)
     {
-        return ":-2\r\n";
+        return resp::integer(-2);
     }
 
     // No expiry set on this key
     if (item.expiry_at == 0)
     {
-        return ":-1\r\n";
+        return resp::integer(-1);
     }
 
     long long now = utils::currentTimestampMs();
@@ -35,7 +36,7 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
     if (remainingMs <= 0)
     {
         del(key, s);
-        return ":-2\r\n";
+        return resp::integer(-2);
     }
 
     // Return remaining TTL in seconds
@@ -45,5 +46,5 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
         seconds = 1;
     }
 
-    return ":" + std::to_string(seconds) + "\r\n";
+    return resp::integer(seconds);
 }

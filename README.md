@@ -13,11 +13,13 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 ## Features
 
 - Redis-compatible TCP server with RESP request parsing (arrays of bulk strings)
+- Centralized RESP encoder for all replies (simple strings, errors, integers, bulk strings, arrays)
 - Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`
 - Single-threaded, non-blocking event loop — one shared store, no cross-thread locking
 - Platform I/O layer: `epoll` on Linux, `kqueue` on macOS
 - Per-connection input/output buffers with pipelined command parsing and partial-write handling
 - Lazy TTL expiry on key access
+- Environment-based configuration for `PORT`, `SHARDS`, AOF, and RDB settings
 - AOF persistence with `always`, `everysec`, and `no` fsync modes
 - Human-readable, one-command-per-line AOF with automatic legacy RESP migration
 - Crash recovery by replaying the AOF at startup
@@ -189,7 +191,7 @@ set -a; source .env; set +a
 ./build/velox
 ```
 
-> VeloxDB listens on `0.0.0.0:6379`. The port is currently hard-coded, so `PORT` in `.env` has no effect yet.
+> VeloxDB listens on `0.0.0.0:6379` by default. Set `PORT` to override it; the example `.env` uses `6380` so VeloxDB can run beside a local Redis instance.
 
 The supplied run script performs a configure/build cycle and starts the server:
 
@@ -197,7 +199,7 @@ The supplied run script performs a configure/build cycle and starts the server:
 ./scripts/run.sh
 ```
 
-Connect with `redis-cli`:
+Connect with `redis-cli` (use `-p 6380` when running with the example `.env`):
 
 ```bash
 redis-cli -p 6379
@@ -211,21 +213,22 @@ printf '*3\r\n$3\r\nSET\r\n$4\r\nname\r\n$5\r\nVelox\r\n' | nc 127.0.0.1 6379
 
 ## Configuration
 
-Only the AOF settings are currently read by the server.
+All settings are read from the process environment at startup (normally
+populated from `.env`). Missing or invalid values fall back to the defaults
+below and log a warning.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `PORT` | `6379` | TCP port to bind (`1`–`65535`) |
+| `SHARDS` | `1` | Number of shards (`1`–`1024`); reserved until sharding lands |
 | `AOF_SYNC` | `everysec` | `always`, `everysec`, or `no` |
 | `AOF_PATH` | `data/appendonly.aof` | Append-only file location |
+| `RDB_PATH` | `data/dump.json` | Snapshot file location; reserved until RDB snapshots land |
+| `RDB_INTERVAL` | `60` | Seconds between snapshots; reserved until RDB snapshots land |
 
-The following variables appear in `.env.example` but are **not wired up yet**:
-
-| Variable | Declared default | Status |
-|----------|------------------|--------|
-| `PORT` | `6380` | Ignored — the server always binds `6379` |
-| `SHARDS` | `4` | Reserved for future sharding |
-| `RDB_PATH` | `data/dump.json` | Reserved for future snapshots |
-| `RDB_INTERVAL` | `60` | Reserved for future snapshots |
+`SHARDS`, `RDB_PATH`, and `RDB_INTERVAL` are parsed and available in the
+configuration struct, but sharding and RDB snapshotting are still roadmap
+items. VeloxDB logs the loaded values at startup.
 
 **AOF sync modes**
 
@@ -275,7 +278,7 @@ On startup VeloxDB:
 | SET, pipelined (`-P 16`)   | TBD             | TBD               |
 | GET, pipelined (`-P 16`)   | TBD             | TBD               |
 
-VeloxDB always binds `:6379`, so run Redis on a different port for comparison (the provided script assumes `:6380`):
+VeloxDB binds `:6379` by default, so run Redis on a different port for comparison (the provided script assumes VeloxDB on `:6379` and Redis on `:6380`):
 
 ```bash
 # VeloxDB on :6379, Redis on :6380
@@ -299,10 +302,11 @@ VeloxDB/
 ├── justfile
 ├── .env.example
 ├── src/
-│   ├── main.cpp              # Create store → replay AOF → open AOF → serve
+│   ├── main.cpp              # Load config → create store → replay AOF → open AOF → serve
 │   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL handlers
+│   ├── config/               # Environment-based configuration (PORT, SHARDS, AOF, RDB)
 │   ├── persistence/          # AOF append/init and startup replay
-│   ├── protocol/             # Incremental RESP parser and command struct
+│   ├── protocol/             # Incremental RESP parser, RESP encoder, and command struct
 │   ├── server/               # TCP event loop + epoll/kqueue poller
 │   ├── store/                # unordered_map store, item + expiry metadata
 │   └── utils/                # Logger, time, string helpers
@@ -326,8 +330,8 @@ VeloxDB/
 - [x] epoll/kqueue I/O abstraction
 
 ### Phase 2 — Performance
-- [ ] RESP encoder — centralized response formatting
-- [ ] Environment-based config (`PORT`, `SHARDS`, RDB settings)
+- [x] RESP encoder — centralized response formatting
+- [x] Environment-based config (`PORT`, `SHARDS`, RDB settings)
 - [x] Pipeline-aware buffered writer
 - [ ] Atomic metrics + INFO command
 - [ ] Benchmarking vs Redis

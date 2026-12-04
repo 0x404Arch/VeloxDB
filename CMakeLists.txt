@@ -35,6 +35,10 @@ add_executable(velox ${SOURCES}
   src/store/store.cpp
   src/protocol/parser.cpp
   src/protocol/parser.hpp
+  src/protocol/resp.cpp
+  src/protocol/resp.hpp
+  src/config/config.cpp
+  src/config/config.hpp
   src/commands/registry.cpp
   src/commands/registry.hpp
   src/commands/command.hpp
