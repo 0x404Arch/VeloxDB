@@ -1,5 +1,6 @@
 #pragma once
 
+#include "metrics/metrics.hpp"
 #include "store/item.hpp"
 
 #include <string>
@@ -11,6 +12,7 @@
 struct store
 {
     std::unordered_map<std::string, item> data; // holds the actual key-value pairs
+    metrics::metrics stats;                     // atomic runtime counters exposed by INFO
 };
 
 // Creates and returns a new Store

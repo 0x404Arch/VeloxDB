@@ -1,4 +1,5 @@
 #include "store/store.hpp"
+
 #include "utils/time_utils.hpp"
 
 #include <string>
@@ -27,6 +28,7 @@ std::pair<item, bool> get(std::string key, store* s)
     if (it->second.expiry_at != 0 && it->second.expiry_at <= utils::currentTimestampMs())
     {
         s->data.erase(it);
+        s->stats.expired_keys.fetch_add(1, std::memory_order_relaxed);
         return {item{}, false};
     }
 
