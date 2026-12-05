@@ -138,9 +138,7 @@ Notes:
 
 ### Metrics and `INFO`
 
-Runtime counters are stored in `src/metrics/metrics.hpp` as `std::atomic` values. They
-are updated by the command dispatcher, store, and event loop, then rendered by
-`INFO` as a Redis-style bulk string:
+Runtime counters are stored in `src/metrics/metrics.hpp` as `std::atomic` values. They are updated by the command dispatcher, store, and event loop, then rendered by `INFO` as a Redis-style bulk string:
 
 ```text
 # Server
@@ -182,9 +180,7 @@ cmdstat_set:calls=2,usec=22,usec_per_call=11.00,errors=0
 db0:keys=2,expires=1,avg_ttl=99000
 ```
 
-Counters are atomic so future worker threads or background tasks can update
-them safely. `keyspace_hits`/`keyspace_misses` are recorded by `GET`;
-`expired_keys` is incremented whenever lazy expiry removes a key.
+Counters are atomic so future worker threads or background tasks can update them safely. `keyspace_hits`/`keyspace_misses` are recorded by `GET`; `expired_keys` is incremented whenever lazy expiry removes a key.
 
 ### RESP wire format
 
@@ -238,10 +234,7 @@ just serve   # start without rebuilding
 
 ### Test
 
-The test suite is a zero-dependency C++17 harness (`tests/test_framework.hpp`)
-registered with CTest. It covers RESP encoding/parsing, the store, every command
-handler including `INFO`, metrics, config, AOF persistence/replay, the
-epoll/kqueue poller, utilities, and an end-to-end server test that forks a real
+The test suite is a zero-dependency C++17 harness (`tests/test_framework.hpp`) registered with CTest. It covers RESP encoding/parsing, the store, every command handler including `INFO`, metrics, config, AOF persistence/replay, the epoll/kqueue poller, utilities, and an end-to-end server test that forks a real
 `tcp_server` and talks to it over a socket.
 
 ```bash
@@ -285,9 +278,7 @@ printf '*3\r\n$3\r\nSET\r\n$4\r\nname\r\n$5\r\nVelox\r\n' | nc 127.0.0.1 6379
 
 ## Configuration
 
-All settings are read from the process environment at startup (normally
-populated from `.env`). Missing or invalid values fall back to the defaults
-below and log a warning.
+All settings are read from the process environment at startup (normally populated from `.env`). Missing or invalid values fall back to the defaults below and log a warning.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -298,9 +289,7 @@ below and log a warning.
 | `RDB_PATH` | `data/dump.json` | Snapshot file location; reserved until RDB snapshots land |
 | `RDB_INTERVAL` | `60` | Seconds between snapshots; reserved until RDB snapshots land |
 
-`SHARDS`, `RDB_PATH`, and `RDB_INTERVAL` are parsed and available in the
-configuration struct, but sharding and RDB snapshotting are still roadmap
-items. VeloxDB logs the loaded values at startup.
+`SHARDS`, `RDB_PATH`, and `RDB_INTERVAL` are parsed and available in the configuration struct, but sharding and RDB snapshotting are still roadmap items. VeloxDB logs the loaded values at startup.
 
 **AOF sync modes**
 
@@ -321,10 +310,7 @@ DEL temp
 EXPIRE user:1 1000
 ```
 
-Arguments containing spaces, quotes, backslashes, or control characters are
-double-quoted and escaped (`\"`, `\\`, `\n`, `\r`, `\t`, `\xNN`). Legacy
-RESP-encoded AOF files are converted automatically on startup. You can also
-format one manually:
+Arguments containing spaces, quotes, backslashes, or control characters are double-quoted and escaped (`\"`, `\\`, `\n`, `\r`, `\t`, `\xNN`). Legacy RESP-encoded AOF files are converted automatically on startup. You can also format one manually:
 
 ```bash
 just format-aof data/appendonly.aof
@@ -341,11 +327,7 @@ On startup VeloxDB:
 
 ## Benchmarks
 
-Measured with `redis-benchmark` on an Apple M2 (macOS 15, arm64), Redis 8.0.3,
-and VeloxDB `bc61a03`. Workload: 100,000 requests per test, 50 clients, 100-byte
-values, 1,000,000-key keyspace, median of 3 runs. Redis persistence was disabled;
-VeloxDB ran once with its AOF pointed at `/dev/null` (no fsync) and once with a
-real AOF in `everysec` mode.
+Measured with `redis-benchmark` on an Apple M2 (macOS 15, arm64), Redis 8.0.3, and VeloxDB `bc61a03`. Workload: 100,000 requests per test, 50 clients, 100-byte values, 1,000,000-key keyspace, median of 3 runs. Redis persistence was disabled; VeloxDB ran once with its AOF pointed at `/dev/null` (no fsync) and once with a real AOF in `everysec` mode.
 
 | Workload | Redis ops/sec | VeloxDB ops/sec | Redis p99 (ms) | VeloxDB p99 (ms) |
 |---|---:|---:|---:|---:|
@@ -363,15 +345,11 @@ real AOF in `everysec` mode.
 | SET, `-P 16` | 276,243 | 222,717 |
 | GET, `-P 16` | 689,655 | 689,655 |
 
-The "no fsync" pass still appends AOF lines to `/dev/null`, so it isolates the
-fsync/disk cost rather than the formatting cost. GET is unaffected because reads
-are not written to the AOF.
+The "no fsync" pass still appends AOF lines to `/dev/null`, so it isolates the fsync/disk cost rather than the formatting cost. GET is unaffected because reads are not written to the AOF.
 
 ### Running the benchmark
 
-The script starts both servers, waits for readiness, warms them up, runs the
-same workload against each, and writes raw CSV plus a Markdown summary to
-`bench/results/<timestamp>/`:
+The script starts both servers, waits for readiness, warms them up, runs the same workload against each, and writes raw CSV plus a Markdown summary to `bench/results/<timestamp>/`:
 
 ```bash
 just bench
@@ -379,8 +357,7 @@ just bench
 ./scripts/benchmark.sh
 ```
 
-It uses VeloxDB on `:6379` and Redis on `:6380`, and refuses to start if either
-port is busy. Useful overrides:
+It uses VeloxDB on `:6379` and Redis on `:6380`, and refuses to start if either port is busy. Useful overrides:
 
 ```bash
 BENCH_N=500000 \
@@ -393,23 +370,15 @@ BENCH_THREADS=2 \
 BENCH_PERSISTENCE=0 ./scripts/benchmark.sh
 ```
 
-Other knobs: `BENCH_CLIENTS`, `BENCH_DATASIZE`, `BENCH_KEYSPACE`, `VELOX_PORT`,
-`REDIS_PORT`, `VELOX_BIN`, and `BENCH_RESULTS_DIR`. See
-[`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) for the full methodology and
-fairness checklist.
+Other knobs: `BENCH_CLIENTS`, `BENCH_DATASIZE`, `BENCH_KEYSPACE`, `VELOX_PORT`, `REDIS_PORT`, `VELOX_BIN`, and `BENCH_RESULTS_DIR`. See [`docs/BENCHMARKING.md`](docs/BENCHMARKING.md) for the full methodology and fairness checklist.
 
 ### Fairness notes
 
-- Both servers run on the same machine over loopback with identical
-  `redis-benchmark` flags; only the server under test changes.
-- VeloxDB is single-threaded and `SHARDS` is not implemented yet, so this is a
-  single-core comparison, not a cluster comparison.
-- VeloxDB always appends to the AOF. Use the "no fsync" pass for engine-level
-  comparisons and the `everysec` pass for realistic persistence cost.
-- If `redis-benchmark` itself saturates a core, raise `BENCH_THREADS` and rerun
-  both servers with the same setting.
-- VeloxDB does not implement `PING` or `CONFIG`; the script uses `SET` for its
-  readiness probe and filters `redis-benchmark`'s harmless `CONFIG` warning.
+- Both servers run on the same machine over loopback with identical `redis-benchmark` flags; only the server under test changes.
+- VeloxDB is single-threaded and `SHARDS` is not implemented yet, so this is a single-core comparison, not a cluster comparison.
+- VeloxDB always appends to the AOF. Use the "no fsync" pass for engine-level comparisons and the `everysec` pass for realistic persistence cost.
+- If `redis-benchmark` itself saturates a core, raise `BENCH_THREADS` and rerun both servers with the same setting.
+- VeloxDB does not implement `PING` or `CONFIG`; the script uses `SET` for its readiness probe and filters `redis-benchmark`'s harmless `CONFIG` warning.
 
 ## Project Structure
 
