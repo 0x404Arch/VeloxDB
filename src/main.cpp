@@ -13,18 +13,13 @@ int main()
     const config::Config cfg = config::load();
 
     utils::Logger::info("Config: port=" + std::to_string(cfg.port) +
-                        " shards=" + std::to_string(cfg.shards) + " aof=" + cfg.aof_path + " rdb=" +
-                        cfg.rdb_path + " every " + std::to_string(cfg.rdb_interval) + "s");
+                        " shards=" + std::to_string(cfg.shards) +
+                        " ttl_scan_interval_ms=" + std::to_string(cfg.ttl_scan_interval_ms) +
+                        " aof=" + cfg.aof_path + " rdb=" + cfg.rdb_path + " every " +
+                        std::to_string(cfg.rdb_interval) + "s");
 
-    if (cfg.shards > 1)
-    {
-        utils::Logger::warning("SHARDS=" + std::to_string(cfg.shards) +
-                               " configured but sharding is not implemented yet; using a single "
-                               "store");
-    }
-
-    // 2. Create the in-memory store
-    store* s = new_store();
+    // 2. Create the in-memory store (one expiry scanner thread per shard)
+    store* s = new_store(cfg.shards, cfg.ttl_scan_interval_ms);
 
     // 3. Initialize AOF — replay existing log for crash recovery,
     //    then open the AOF file for appending new writes
