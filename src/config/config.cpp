@@ -66,6 +66,8 @@ namespace config
 
         cfg.port = env_int("PORT", cfg.port, 1, 65535);
         cfg.shards = env_int("SHARDS", cfg.shards, 1, 1024);
+        cfg.ttl_scan_interval_ms =
+            env_int("TTL_SCAN_INTERVAL_MS", cfg.ttl_scan_interval_ms, 1, 86400000);
         cfg.rdb_path = env_string("RDB_PATH", cfg.rdb_path);
         cfg.rdb_interval = env_int("RDB_INTERVAL", cfg.rdb_interval, 1, INT_MAX);
         cfg.aof_path = env_string("AOF_PATH", cfg.aof_path);
