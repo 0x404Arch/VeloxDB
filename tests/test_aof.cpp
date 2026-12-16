@@ -254,7 +254,7 @@ TEST_CASE(aof_replay_missing_file_is_noop)
     std::unique_ptr<store> s(new_store());
     persistence::aof_replay(s.get(), cfg);
 
-    CHECK(s->data.empty());
+    CHECK_EQ(store_size(s.get()), 0U);
 }
 
 TEST_CASE(aof_replay_empty_file_is_noop)
@@ -268,7 +268,7 @@ TEST_CASE(aof_replay_empty_file_is_noop)
     std::unique_ptr<store> s(new_store());
     persistence::aof_replay(s.get(), cfg);
 
-    CHECK(s->data.empty());
+    CHECK_EQ(store_size(s.get()), 0U);
 }
 
 TEST_CASE(aof_close_and_flush_are_idempotent)

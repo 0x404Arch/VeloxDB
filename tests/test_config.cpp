@@ -11,6 +11,7 @@ namespace
     {
         unsetenv("PORT");
         unsetenv("SHARDS");
+        unsetenv("TTL_SCAN_INTERVAL_MS");
         unsetenv("RDB_PATH");
         unsetenv("RDB_INTERVAL");
         unsetenv("AOF_PATH");
@@ -32,6 +33,7 @@ TEST_CASE(config_defaults)
 
     CHECK_EQ(cfg.port, 6379);
     CHECK_EQ(cfg.shards, 1);
+    CHECK_EQ(cfg.ttl_scan_interval_ms, 1000);
     CHECK_EQ(cfg.rdb_path, std::string("data/dump.json"));
     CHECK_EQ(cfg.rdb_interval, 60);
     CHECK_EQ(cfg.aof_path, std::string("data/appendonly.aof"));
@@ -43,6 +45,7 @@ TEST_CASE(config_reads_overrides)
     clear_config_env();
     set_env("PORT", "6380");
     set_env("SHARDS", "4");
+    set_env("TTL_SCAN_INTERVAL_MS", "250");
     set_env("RDB_PATH", "/tmp/dump.json");
     set_env("RDB_INTERVAL", "15");
     set_env("AOF_PATH", "/tmp/appendonly.aof");
@@ -52,6 +55,7 @@ TEST_CASE(config_reads_overrides)
 
     CHECK_EQ(cfg.port, 6380);
     CHECK_EQ(cfg.shards, 4);
+    CHECK_EQ(cfg.ttl_scan_interval_ms, 250);
     CHECK_EQ(cfg.rdb_path, std::string("/tmp/dump.json"));
     CHECK_EQ(cfg.rdb_interval, 15);
     CHECK_EQ(cfg.aof_path, std::string("/tmp/appendonly.aof"));
@@ -101,6 +105,19 @@ TEST_CASE(config_invalid_shards_falls_back)
 
     set_env("SHARDS", "2000");
     CHECK_EQ(config::load().shards, 1);
+
+    clear_config_env();
+}
+
+TEST_CASE(config_invalid_ttl_scan_interval_falls_back)
+{
+    clear_config_env();
+
+    set_env("TTL_SCAN_INTERVAL_MS", "0");
+    CHECK_EQ(config::load().ttl_scan_interval_ms, 1000);
+
+    set_env("TTL_SCAN_INTERVAL_MS", "nope");
+    CHECK_EQ(config::load().ttl_scan_interval_ms, 1000);
 
     clear_config_env();
 }

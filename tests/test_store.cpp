@@ -3,8 +3,10 @@
 #include "utils/string_utils.hpp"
 #include "utils/time_utils.hpp"
 
+#include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace
 {
@@ -20,7 +22,7 @@ TEST_CASE(store_starts_empty)
 {
     std::unique_ptr<store> s(new_store());
 
-    CHECK(s->data.empty());
+    CHECK_EQ(store_size(s.get()), 0U);
     CHECK_EQ(s->stats.expired_keys.load(), 0LL);
 }
 
@@ -78,7 +80,7 @@ TEST_CASE(store_lazy_expiration_removes_key)
 
     auto [value, found] = get("expired", s.get());
     CHECK(!found);
-    CHECK(s->data.find("expired") == s->data.end());
+    CHECK_EQ(store_size(s.get()), 0U);
     CHECK_EQ(s->stats.expired_keys.load(), 1LL);
 }
 
@@ -104,4 +106,52 @@ TEST_CASE(store_missing_key_does_not_count_as_expired)
 
     CHECK(!found);
     CHECK_EQ(s->stats.expired_keys.load(), 0LL);
+}
+
+TEST_CASE(store_active_expiry_scans_each_shard)
+{
+    std::unique_ptr<store> s(new_store(4, 10));
+
+    CHECK_EQ(s->shards.size(), 4U);
+    CHECK_EQ(s->shard_count, 4);
+
+    const long long past = utils::currentTimestampMs() - 1;
+    const long long future = utils::currentTimestampMs() + 60000;
+
+    for (int i = 0; i < 100; ++i)
+    {
+        set("expired-" + std::to_string(i), make_item("gone", past), s.get());
+    }
+
+    set("persistent", make_item("keep"), s.get());
+    set("future", make_item("later", future), s.get());
+
+    for (int attempt = 0; attempt < 200 && store_size(s.get()) > 2; ++attempt)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    CHECK_EQ(store_size(s.get()), 2U);
+    CHECK_EQ(s->stats.expired_keys.load(), 100LL);
+
+    auto [persistent, persistent_found] = get("persistent", s.get());
+    CHECK(persistent_found);
+    CHECK_EQ(utils::bytesToString(persistent.value), std::string("keep"));
+
+    auto [future_value, future_found] = get("future", s.get());
+    CHECK(future_found);
+    CHECK_EQ(utils::bytesToString(future_value.value), std::string("later"));
+}
+
+TEST_CASE(store_shard_index_is_stable_and_in_range)
+{
+    std::unique_ptr<store> s(new_store(16));
+
+    for (int i = 0; i < 100; ++i)
+    {
+        const std::string key = "key-" + std::to_string(i);
+        const std::size_t idx = shard_index(s.get(), key);
+        CHECK(idx < s->shards.size());
+        CHECK_EQ(idx, shard_index(s.get(), key));
+    }
 }
