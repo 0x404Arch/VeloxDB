@@ -3,15 +3,22 @@
 #include "config/config.hpp"
 #include "protocol/parser.hpp"
 #include "utils/logger.hpp"
-#include "utils/time_utils.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cerrno>
-#include <cstdio>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <fcntl.h>
+#include <mutex>
 #include <string>
 #include <sys/stat.h>
+#include <system_error>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace persistence
 {
@@ -19,17 +26,45 @@ namespace persistence
     namespace
     {
 
+        enum class EntryType
+        {
+            Write,
+            Flush
+        };
+
+        struct AofEntry
+        {
+            EntryType type;
+            std::string data;
+            uint64_t seq;
+        };
+
         // AOF file descriptor (kept open for the lifetime of the process)
         int aof_fd = -1;
 
         // fsync policy read from AOF_SYNC: "always", "everysec", or "no"
         std::string sync_mode = "everysec";
 
-        // Last fsync time (ms) — used by the everysec policy
-        long long last_fsync_ms = 0;
-
         // Suppresses aof_append while the AOF is being replayed into the store
-        bool replaying = false;
+        std::atomic<bool> replaying{false};
+
+        // Queue shared between the event-loop thread and the AOF writer thread.
+        // All fields below are guarded by queue_mutex.
+        std::mutex queue_mutex;
+        std::condition_variable queue_cv;
+        std::deque<AofEntry> queue;
+        std::thread writer_thread;
+
+        bool writer_running = false;
+        bool stop_requested = false;
+        bool writer_failed = false;
+
+        uint64_t next_seq = 0;
+        uint64_t written_seq = 0;
+        uint64_t synced_seq = 0;
+
+        // Last fsync time, used by everysec timed flushes in the writer thread.
+        std::chrono::steady_clock::time_point last_fsync_time = std::chrono::steady_clock::now();
 
         // Header written at the top of every newly created AOF file.
         // It also makes the readable format easy to identify.
@@ -264,12 +299,176 @@ namespace persistence
             return true;
         }
 
+        void fail_writer_locked()
+        {
+            writer_failed = true;
+            writer_running = false;
+            stop_requested = true;
+            queue.clear();
+            queue_cv.notify_all();
+        }
+
+        // Dedicated writer thread: drains queued commands, writes them to the
+        // AOF file, and applies the configured fsync policy.
+        void writer_loop()
+        {
+            std::unique_lock<std::mutex> lock(queue_mutex);
+
+            while (true)
+            {
+                if (stop_requested && queue.empty())
+                {
+                    lock.unlock();
+
+                    bool ok = true;
+
+                    if (aof_fd >= 0)
+                    {
+                        ok = fsync(aof_fd) == 0;
+                    }
+
+                    lock.lock();
+
+                    if (!ok)
+                    {
+                        utils::Logger::error("AOF: fsync failed during shutdown");
+                        fail_writer_locked();
+                        return;
+                    }
+
+                    synced_seq = std::max(synced_seq, written_seq);
+                    writer_running = false;
+                    queue_cv.notify_all();
+                    return;
+                }
+
+                if (queue.empty())
+                {
+                    if (!stop_requested && sync_mode == "everysec" &&
+                        written_seq > synced_seq)
+                    {
+                        const auto deadline = last_fsync_time + std::chrono::seconds(1);
+
+                        if (std::chrono::steady_clock::now() < deadline)
+                        {
+                            queue_cv.wait_until(lock, deadline, [] {
+                                return stop_requested || !queue.empty();
+                            });
+                            continue;
+                        }
+
+                        // Deadline elapsed with no new writes: fsync what is buffered.
+                        lock.unlock();
+                        bool ok = (aof_fd >= 0) ? (fsync(aof_fd) == 0) : true;
+                        lock.lock();
+
+                        if (!ok)
+                        {
+                            utils::Logger::error("AOF: fsync failed");
+                            fail_writer_locked();
+                            return;
+                        }
+
+                        last_fsync_time = std::chrono::steady_clock::now();
+                        synced_seq = std::max(synced_seq, written_seq);
+                        queue_cv.notify_all();
+                        continue;
+                    }
+
+                    queue_cv.wait(lock, [] {
+                        return stop_requested || !queue.empty();
+                    });
+                    continue;
+                }
+
+                // Move the whole pending batch out of the queue so the lock is
+                // held only briefly while encoding/writing is in progress.
+                std::vector<AofEntry> batch;
+                batch.reserve(queue.size());
+
+                while (!queue.empty())
+                {
+                    batch.push_back(std::move(queue.front()));
+                    queue.pop_front();
+                }
+
+                const uint64_t batch_max_seq = batch.back().seq;
+                std::string combined;
+                bool has_writes = false;
+                bool has_flush = false;
+
+                for (const AofEntry& entry : batch)
+                {
+                    if (entry.type == EntryType::Write)
+                    {
+                        combined += entry.data;
+                        has_writes = true;
+                    }
+                    else
+                    {
+                        has_flush = true;
+                    }
+                }
+
+                lock.unlock();
+
+                bool ok = combined.empty() || write_all(aof_fd, combined);
+                bool did_sync = false;
+
+                if (ok)
+                {
+                    if (has_flush || (sync_mode == "always" && has_writes))
+                    {
+                        did_sync = true;
+                    }
+                    else if (sync_mode == "everysec" && has_writes &&
+                             std::chrono::steady_clock::now() - last_fsync_time >=
+                                 std::chrono::seconds(1))
+                    {
+                        did_sync = true;
+                    }
+
+                    if (did_sync)
+                    {
+                        if (fsync(aof_fd) != 0)
+                        {
+                            ok = false;
+                        }
+                        else
+                        {
+                            last_fsync_time = std::chrono::steady_clock::now();
+                        }
+                    }
+                }
+
+                lock.lock();
+
+                if (!ok)
+                {
+                    utils::Logger::error("AOF: write failed");
+                    fail_writer_locked();
+                    return;
+                }
+
+                written_seq = std::max(written_seq, batch_max_seq);
+
+                if (did_sync)
+                {
+                    synced_seq = std::max(synced_seq, written_seq);
+                }
+
+                queue_cv.notify_all();
+            }
+        }
+
     } // namespace
 
     void aof_init(const config::Config& cfg)
     {
+        // Make sure a previous writer is stopped and flushed before reopening.
+        aof_close();
+
         const std::string& path = cfg.aof_path;
-        sync_mode = cfg.aof_sync;
 
         // Make sure the parent directory exists
         size_t slash = path.find_last_of('/');
@@ -288,9 +487,9 @@ namespace persistence
         bool is_new = (stat(path.c_str(), &st) != 0 || st.st_size == 0);
 
         // Open (or create) the AOF file for appending — never truncate existing data
-        aof_fd = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
 
-        if (aof_fd < 0)
+        if (fd < 0)
         {
             utils::Logger::error("AOF: could not open " + path);
 
@@ -300,8 +499,38 @@ namespace persistence
         // Start new files with a short header that explains the format.
         if (is_new)
         {
-            write_all(aof_fd, kAofHeader);
-            fsync(aof_fd);
+            write_all(fd, kAofHeader);
+            fsync(fd);
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(queue_mutex);
+
+            aof_fd = fd;
+            sync_mode = cfg.aof_sync;
+            queue.clear();
+            next_seq = 0;
+            written_seq = 0;
+            synced_seq = 0;
+            writer_running = true;
+            stop_requested = false;
+            writer_failed = false;
+            last_fsync_time = std::chrono::steady_clock::now();
+
+            try
+            {
+                writer_thread = std::thread(writer_loop);
+            }
+            catch (const std::system_error& e)
+            {
+                writer_running = false;
+                writer_failed = true;
+                aof_fd = -1;
+                close(fd);
+                utils::Logger::error("AOF: could not start writer thread: " +
+                                     std::string(e.what()));
+                return;
+            }
         }
 
         utils::Logger::info("AOF: opened " + path + " (sync=" + sync_mode + ")");
@@ -309,66 +538,104 @@ namespace persistence
 
     bool aof_append(command* cmd)
     {
-        if (aof_fd < 0 || replaying || cmd == nullptr)
+        if (replaying.load() || cmd == nullptr)
         {
             return false;
         }
 
-        // Write one readable line per command to the AOF file
+        // Encode on the caller thread so the writer only has to copy bytes.
         std::string line = text_encode(cmd);
-        bool ok = write_all(aof_fd, line);
 
-        // always mode: fsync before the write is acknowledged to the client
-        if (sync_mode == "always")
-        {
-            fsync(aof_fd);
-        }
-        else if (sync_mode == "everysec")
-        {
-            // Fsync at most once per second
-            long long now = utils::currentTimestampMs();
+        std::unique_lock<std::mutex> lock(queue_mutex);
 
-            if (now - last_fsync_ms >= 1000)
-            {
-                fsync(aof_fd);
-                last_fsync_ms = now;
-            }
+        if (!writer_running || stop_requested || writer_failed)
+        {
+            return false;
         }
 
-        return ok;
+        const uint64_t seq = ++next_seq;
+        queue.push_back(AofEntry{EntryType::Write, std::move(line), seq});
+        queue_cv.notify_all();
+
+        // always mode: wait for the writer thread to fsync before acknowledging
+        // the write to the client.
+        if (sync_mode != "always")
+        {
+            return true;
+        }
+
+        queue_cv.wait(lock, [seq] {
+            return synced_seq >= seq || writer_failed || !writer_running;
+        });
+
+        return !writer_failed && synced_seq >= seq;
     }
 
     void aof_flush()
     {
-        if (aof_fd < 0)
+        std::unique_lock<std::mutex> lock(queue_mutex);
+
+        if (!writer_running || stop_requested || aof_fd < 0)
         {
             return;
         }
 
-        fsync(aof_fd);
+        // Enqueue a barrier behind all pending writes and wait until it has
+        // been written and fsynced.
+        const uint64_t seq = ++next_seq;
+        queue.push_back(AofEntry{EntryType::Flush, std::string(), seq});
+        queue_cv.notify_all();
+
+        queue_cv.wait(lock, [seq] {
+            return synced_seq >= seq || writer_failed || !writer_running;
+        });
     }
 
     void aof_close()
     {
-        if (aof_fd < 0)
+        std::thread to_join;
+
         {
-            return;
+            std::lock_guard<std::mutex> lock(queue_mutex);
+
+            if (writer_thread.joinable())
+            {
+                stop_requested = true;
+                queue_cv.notify_all();
+                to_join = std::move(writer_thread);
+            }
         }
 
-        fsync(aof_fd);
-        close(aof_fd);
+        if (to_join.joinable())
+        {
+            to_join.join();
+        }
 
-        aof_fd = -1;
+        {
+            std::lock_guard<std::mutex> lock(queue_mutex);
+
+            if (aof_fd >= 0)
+            {
+                fsync(aof_fd);
+                close(aof_fd);
+                aof_fd = -1;
+            }
+
+            writer_running = false;
+            stop_requested = false;
+            queue.clear();
+            queue_cv.notify_all();
+        }
     }
 
     void aof_set_replaying(bool replaying_)
     {
-        replaying = replaying_;
+        replaying.store(replaying_);
     }
 
     bool aof_is_replaying()
     {
-        return replaying;
+        return replaying.load();
     }
 
 } // namespace persistence

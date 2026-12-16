@@ -6,19 +6,28 @@
 namespace persistence
 {
 
-    // Initialize the AOF: open (or create) the append-only file for appending.
+    // Initialize the AOF: open (or create) the append-only file, migrate a
+    // legacy file if needed, and start the dedicated writer thread.
     // Uses cfg.aof_path and cfg.aof_sync.
     void aof_init(const config::Config& cfg);
 
-    // Append a write command to the AOF file (RESP-encoded).
-    // Skipped while replaying (avoids recursive logging) and when the file is closed.
-    // Returns true when the command was actually written.
+    // Enqueue a write command for the dedicated AOF writer thread
+    // (encoded as one readable line). Skipped while replaying (avoids recursive
+    // logging) and when the writer is not running.
+    //
+    // Sync policies:
+    //   always   - blocks until the writer has written and fsynced this command
+    //   everysec - enqueues and returns; writer fsyncs at most once per second
+    //   no       - enqueues and returns; flushing is left to the OS
+    //
+    // Returns true when the command was accepted (and, in always mode, durably
+    // synced).
     bool aof_append(command* cmd);
 
-    // Flush buffered writes to disk (fsync).
+    // Wait until all previously queued writes have been written and fsynced.
     void aof_flush();
 
-    // Close the AOF file.
+    // Drain queued writes, fsync, stop the writer thread, and close the file.
     void aof_close();
 
     // Disable/enable aof_append (used while replaying the AOF into the store).

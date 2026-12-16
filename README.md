@@ -21,7 +21,7 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 - Per-connection input/output buffers with pipelined command parsing and partial-write handling
 - Lazy TTL expiry on key access plus active expiry via a background scanner thread per shard
 - Environment-based configuration for `PORT`, `SHARDS`, AOF, and RDB settings
-- AOF persistence with `always`, `everysec`, and `no` fsync modes
+- Queue-based AOF persistence with a dedicated writer thread and `always`, `everysec`, and `no` fsync modes
 - Human-readable, one-command-per-line AOF with automatic legacy RESP migration
 - Crash recovery by replaying the AOF at startup
 
@@ -56,16 +56,17 @@ flowchart TB
     end
 
     DISPATCH <-->|"read / write"| MAP
-    DISPATCH -->|"successful write commands"| AOF["AOF append<br/>synchronous write()"]
-    AOF -->|"always: fsync before reply"| DISK[("appendonly.aof")]
-    AOF -->|"everysec: fsync at most once per second"| DISK
+    DISPATCH -->|"successful write commands"| QUEUE["AOF queue<br/>encoded command lines"]
+    QUEUE -->|"dedicated writer thread"| AOF["AOF writer<br/>batched write()"]
+    AOF -->|"always: fsync before waiter resumes"| DISK[("appendonly.aof")]
+    AOF -->|"everysec: background fsync about once per second"| DISK
     AOF -->|"no: leave flushing to the OS"| DISK
 
     subgraph STARTUP["Startup"]
         MAIN["main()"]
         NEW["new_store()"]
         REPLAY["aof_replay()<br/>replay existing commands"]
-        INIT["aof_init()<br/>open/create + legacy migration"]
+        INIT["aof_init()<br/>open/create + legacy migration<br/>start writer thread"]
         SERVE["tcp_server()"]
         MAIN --> NEW --> REPLAY --> INIT --> SERVE
     end
@@ -81,11 +82,11 @@ flowchart TB
 
     class POLLER,ACCEPT,READ,PARSE,DISPATCH,WRITE io
     class MAP,EXP store
-    class AOF,DISK persist
+    class QUEUE,AOF,DISK persist
     class MAIN,NEW,REPLAY,INIT,SERVE startup
 ```
 
-> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. There is no resharding, per-shard actor thread, AOF writer thread, or RDB snapshotter yet. Those are roadmap items.
+> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. Successful write commands are encoded on the event-loop thread and handed to a dedicated AOF writer thread through a queue. There is no resharding, per-shard actor thread, or RDB snapshotter yet. Those are roadmap items.
 
 ### Request lifecycle
 
@@ -96,7 +97,8 @@ sequenceDiagram
     participant R as RESP parser
     participant H as Command registry
     participant S as Store
-    participant A as AOF
+    participant A as AOF queue
+    participant W as AOF writer thread
 
     C->>P: TCP request bytes
     P->>P: append to connection.inbuf
@@ -107,7 +109,14 @@ sequenceDiagram
     S-->>H: result
     alt successful write command
         H->>A: aof_append()
-        A-->>H: fsync (always mode only)
+        A->>W: enqueue encoded line
+        alt always mode
+            W->>W: batch write + fsync
+            W-->>A: synced
+            A-->>H: return after fsync
+        else everysec / no mode
+            A-->>H: return after enqueue
+        end
     end
     H-->>P: RESP reply
     P->>P: append to connection.outbuf
@@ -298,11 +307,13 @@ All settings are read from the process environment at startup (normally populate
 
 **AOF sync modes**
 
+Successful write commands are encoded on the event-loop thread and enqueued for a dedicated AOF writer thread, which drains the queue in batches. `aof_append` returns after enqueueing in `everysec` and `no` modes, and blocks until the writer reports a completed `fsync` in `always` mode. `aof_flush()` inserts a barrier and does not return until all earlier queued writes are written and fsynced; shutdown drains the queue before closing the file.
+
 | Mode | Behavior | Durability | Speed |
 |------|----------|------------|-------|
-| `always` | `fsync` inline before the reply is queued | No acknowledged write is lost | Slowest |
-| `everysec` | `fsync` inline at most once per second, on the next write | Up to ~1 second of writes lost on crash | Balanced |
-| `no` | Leave flushing to the OS | OS-dependent | Fastest |
+| `always` | Writer writes and `fsync`s each batch; caller waits before the reply | No acknowledged write is lost | Slowest |
+| `everysec` | Writer writes immediately and `fsync`s in the background at most once per second | Up to ~1 second of writes lost on crash | Balanced |
+| `no` | Writer writes; flushing is left to the OS | OS-dependent | Fastest |
 
 ### AOF format
 
@@ -327,8 +338,8 @@ On startup VeloxDB:
 
 1. Creates an empty sharded store (`new_store(cfg.shards, cfg.ttl_scan_interval_ms)`).
 2. Replays `AOF_PATH` into it, suppressing re-appends while replaying.
-3. Opens the AOF for appending, creating it with a header if needed.
-4. Starts the TCP event loop.
+3. Opens the AOF, creating it with a header if needed, and starts the dedicated writer thread.
+4. Starts the TCP event loop. On shutdown the writer thread drains queued writes, fsyncs, and is joined.
 
 ## Benchmarks
 
@@ -430,7 +441,7 @@ VeloxDB/
 
 ### Phase 3 — Reliability
 - [x] Active TTL expiry — background scanner per shard
-- [ ] Queue-based AOF writer — dedicated thread, three sync modes
+- [x] Queue-based AOF writer — dedicated thread, three sync modes
 - [ ] RDB snapshotting — atomic JSON dump, configurable interval
 - [ ] Sharding — consistent hashing, reshard without restart
 - [ ] Replication — primary-replica model

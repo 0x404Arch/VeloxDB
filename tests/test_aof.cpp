@@ -7,11 +7,13 @@
 #include "test_framework.hpp"
 #include "utils/string_utils.hpp"
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -269,6 +271,104 @@ TEST_CASE(aof_replay_empty_file_is_noop)
     persistence::aof_replay(s.get(), cfg);
 
     CHECK_EQ(store_size(s.get()), 0U);
+}
+
+TEST_CASE(aof_always_syncs_before_append_returns)
+{
+    reset_aof();
+    temp_dir dir;
+    config::Config cfg;
+    cfg.aof_path = dir.file("appendonly.aof");
+    cfg.aof_sync = "always";
+
+    persistence::aof_init(cfg);
+
+    command cmd{"SET", {"durable", "value"}};
+    CHECK(persistence::aof_append(&cmd));
+
+    // always mode must have written the command before aof_append returns.
+    CHECK(read_file(cfg.aof_path).find("SET durable value\n") != std::string::npos);
+
+    persistence::aof_close();
+}
+
+TEST_CASE(aof_flush_drains_queued_writes)
+{
+    reset_aof();
+    temp_dir dir;
+    config::Config cfg;
+    cfg.aof_path = dir.file("appendonly.aof");
+    cfg.aof_sync = "no";
+
+    persistence::aof_init(cfg);
+
+    command set_cmd{"SET", {"key", "value"}};
+    command del_cmd{"DEL", {"key"}};
+    CHECK(persistence::aof_append(&set_cmd));
+    CHECK(persistence::aof_append(&del_cmd));
+
+    persistence::aof_flush();
+
+    const std::string content = read_file(cfg.aof_path);
+    CHECK(content.find("SET key value\n") != std::string::npos);
+    CHECK(content.find("DEL key\n") != std::string::npos);
+
+    persistence::aof_close();
+}
+
+TEST_CASE(aof_close_drains_queued_writes)
+{
+    reset_aof();
+    temp_dir dir;
+    config::Config cfg;
+    cfg.aof_path = dir.file("appendonly.aof");
+    cfg.aof_sync = "everysec";
+
+    persistence::aof_init(cfg);
+
+    const int count = 200;
+    for (int i = 0; i < count; ++i)
+    {
+        command cmd{"SET", {"key" + std::to_string(i), std::to_string(i)}};
+        CHECK(persistence::aof_append(&cmd));
+    }
+
+    persistence::aof_close();
+
+    const std::string content = read_file(cfg.aof_path);
+    CHECK(content.find("SET key0 0\n") != std::string::npos);
+    CHECK(content.find("SET key" + std::to_string(count - 1) + " " +
+                       std::to_string(count - 1) + "\n") != std::string::npos);
+}
+
+TEST_CASE(aof_writer_thread_writes_async_commands)
+{
+    reset_aof();
+    temp_dir dir;
+    config::Config cfg;
+    cfg.aof_path = dir.file("appendonly.aof");
+    cfg.aof_sync = "everysec";
+
+    persistence::aof_init(cfg);
+
+    command cmd{"SET", {"async", "value"}};
+    CHECK(persistence::aof_append(&cmd));
+
+    // The dedicated writer should persist the line without close/flush.
+    bool found = false;
+    for (int i = 0; i < 200 && !found; ++i)
+    {
+        found = read_file(cfg.aof_path).find("SET async value\n") != std::string::npos;
+
+        if (!found)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
+    CHECK(found);
+
+    persistence::aof_close();
 }
 
 TEST_CASE(aof_close_and_flush_are_idempotent)

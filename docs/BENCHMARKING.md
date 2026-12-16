@@ -78,8 +78,9 @@ redis-benchmark -p 6379 -t get -n 200000 -c 50 -P 1
   warning.
 - macOS uses `kqueue` and Linux uses `epoll`; do not compare numbers collected on
   different operating systems or CPU classes.
-- The AOF writer is synchronous on the event-loop thread. A dedicated writer
-  thread is a roadmap item, so write-heavy results are expected to trail Redis.
+- AOF commands are queued from the event-loop thread and drained by a dedicated
+  writer thread. In `always` mode the caller still waits for `fsync`, so
+  write-heavy results remain sensitive to the configured `AOF_SYNC` policy.
 
 ## Knobs
 
