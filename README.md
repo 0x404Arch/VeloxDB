@@ -16,10 +16,10 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 - Centralized RESP encoder for all replies (simple strings, errors, integers, bulk strings, arrays)
 - Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`, `INFO`
 - Atomic runtime metrics exposed by `INFO` (`server`, `clients`, `memory`, `stats`, `commandstats`, `keyspace`)
-- Single-threaded, non-blocking event loop — one shared store, no cross-thread locking
+- Single-threaded, non-blocking event loop over a hash-sharded store with per-shard locking
 - Platform I/O layer: `epoll` on Linux, `kqueue` on macOS
 - Per-connection input/output buffers with pipelined command parsing and partial-write handling
-- Lazy TTL expiry on key access
+- Lazy TTL expiry on key access plus active expiry via a background scanner thread per shard
 - Environment-based configuration for `PORT`, `SHARDS`, AOF, and RDB settings
 - AOF persistence with `always`, `everysec`, and `no` fsync modes
 - Human-readable, one-command-per-line AOF with automatic legacy RESP migration
@@ -85,7 +85,7 @@ flowchart TB
     class MAIN,NEW,REPLAY,INIT,SERVE startup
 ```
 
-> **Design note:** the current implementation is a single-threaded event loop over one shared `unordered_map`. There is no sharding, per-shard actor thread, AOF writer thread, RDB snapshotter, or background scheduler yet. Those are roadmap items.
+> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. There is no resharding, per-shard actor thread, AOF writer thread, or RDB snapshotter yet. Those are roadmap items.
 
 ### Request lifecycle
 
@@ -180,7 +180,11 @@ cmdstat_set:calls=2,usec=22,usec_per_call=11.00,errors=0
 db0:keys=2,expires=1,avg_ttl=99000
 ```
 
-Counters are atomic so future worker threads or background tasks can update them safely. `keyspace_hits`/`keyspace_misses` are recorded by `GET`; `expired_keys` is incremented whenever lazy expiry removes a key.
+Counters are atomic so the background scanner threads can update them safely. `keyspace_hits`/`keyspace_misses` are recorded by `GET`; `expired_keys` is incremented whenever either lazy expiry or a shard's active expiry scanner removes a key.
+
+### Active TTL expiry
+
+Each shard has a dedicated background scanner thread. Every `TTL_SCAN_INTERVAL_MS` (default `1000` ms) it sweeps that shard's keyspace in bounded chunks, removing entries whose `expiry_at` has passed. Chunks release the shard mutex between batches so command handlers are not blocked for a full keyspace scan. Keys are still checked lazily on access, so an expired key is never observable even before the scanner reaches it, and `expired_keys` counts each removal once. Scanner threads stop and are joined when the store is destroyed.
 
 ### RESP wire format
 
@@ -283,13 +287,14 @@ All settings are read from the process environment at startup (normally populate
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `6379` | TCP port to bind (`1`–`65535`) |
-| `SHARDS` | `1` | Number of shards (`1`–`1024`); reserved until sharding lands |
+| `SHARDS` | `1` | Number of keyspace shards (`1`–`1024`), fixed at startup |
+| `TTL_SCAN_INTERVAL_MS` | `1000` | Milliseconds between active TTL scanner sweeps per shard (`1`–`86400000`) |
 | `AOF_SYNC` | `everysec` | `always`, `everysec`, or `no` |
 | `AOF_PATH` | `data/appendonly.aof` | Append-only file location |
 | `RDB_PATH` | `data/dump.json` | Snapshot file location; reserved until RDB snapshots land |
 | `RDB_INTERVAL` | `60` | Seconds between snapshots; reserved until RDB snapshots land |
 
-`SHARDS`, `RDB_PATH`, and `RDB_INTERVAL` are parsed and available in the configuration struct, but sharding and RDB snapshotting are still roadmap items. VeloxDB logs the loaded values at startup.
+`SHARDS` controls the fixed number of store partitions and their background expiry scanners; resharding at runtime is still a roadmap item. `RDB_PATH` and `RDB_INTERVAL` are parsed and available in the configuration struct, but RDB snapshotting is still a roadmap item. VeloxDB logs the loaded values at startup.
 
 **AOF sync modes**
 
@@ -320,7 +325,7 @@ just format-aof data/appendonly.aof
 
 On startup VeloxDB:
 
-1. Creates an empty store (`new_store()`).
+1. Creates an empty sharded store (`new_store(cfg.shards, cfg.ttl_scan_interval_ms)`).
 2. Replays `AOF_PATH` into it, suppressing re-appends while replaying.
 3. Opens the AOF for appending, creating it with a header if needed.
 4. Starts the TCP event loop.
@@ -375,7 +380,7 @@ Other knobs: `BENCH_CLIENTS`, `BENCH_DATASIZE`, `BENCH_KEYSPACE`, `VELOX_PORT`, 
 ### Fairness notes
 
 - Both servers run on the same machine over loopback with identical `redis-benchmark` flags; only the server under test changes.
-- VeloxDB is single-threaded and `SHARDS` is not implemented yet, so this is a single-core comparison, not a cluster comparison.
+- VeloxDB's event loop is single-threaded (store shards plus per-shard TTL scanners are internal partitions, not worker threads), so this is a single-core comparison, not a cluster comparison.
 - VeloxDB always appends to the AOF. Use the "no fsync" pass for engine-level comparisons and the `everysec` pass for realistic persistence cost.
 - If `redis-benchmark` itself saturates a core, raise `BENCH_THREADS` and rerun both servers with the same setting.
 - VeloxDB does not implement `PING` or `CONFIG`; the script uses `SET` for its readiness probe and filters `redis-benchmark`'s harmless `CONFIG` warning.
@@ -395,7 +400,7 @@ VeloxDB/
 │   ├── persistence/          # AOF append/init and startup replay
 │   ├── protocol/             # Incremental RESP parser, RESP encoder, and command struct
 │   ├── server/               # TCP event loop + epoll/kqueue poller
-│   ├── store/                # unordered_map store, item + expiry metadata
+│   ├── store/                # sharded unordered_map store, item + expiry metadata, TTL scanners
 │   └── utils/                # Logger, time, string helpers
 ├── web/                      # Landing page
 ├── tests/                    # Unit + end-to-end test suite (CTest)
@@ -424,7 +429,7 @@ VeloxDB/
 - [x] Benchmarking vs Redis
 
 ### Phase 3 — Reliability
-- [ ] Active TTL expiry — background scanner per shard
+- [x] Active TTL expiry — background scanner per shard
 - [ ] Queue-based AOF writer — dedicated thread, three sync modes
 - [ ] RDB snapshotting — atomic JSON dump, configurable interval
 - [ ] Sharding — consistent hashing, reshard without restart
