@@ -34,22 +34,29 @@ namespace
         const long long now = utils::currentTimestampMs();
         long long ttl_sum = 0;
 
-        for (const auto& [key, value] : s->data)
+        // Walk every shard, locking each one so the concurrent background
+        // scanner cannot mutate the map while we snapshot it.
+        for (const auto& shard : s->shards)
         {
-            const bool expired = value.expiry_at != 0 && value.expiry_at <= now;
+            std::lock_guard<std::mutex> lock(shard.mutex);
 
-            if (expired)
+            for (const auto& [key, value] : shard.data)
             {
-                continue;
-            }
+                const bool expired = value.expiry_at != 0 && value.expiry_at <= now;
 
-            snap.keys++;
-            snap.used_memory += key.size() + value.value.size() + kPerKeyOverhead;
+                if (expired)
+                {
+                    continue;
+                }
 
-            if (value.expiry_at != 0)
-            {
-                snap.expires++;
-                ttl_sum += value.expiry_at - now;
+                snap.keys++;
+                snap.used_memory += key.size() + value.value.size() + kPerKeyOverhead;
+
+                if (value.expiry_at != 0)
+                {
+                    snap.expires++;
+                    ttl_sum += value.expiry_at - now;
+                }
             }
         }
 

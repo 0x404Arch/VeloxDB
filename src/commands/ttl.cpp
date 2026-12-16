@@ -32,11 +32,14 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args)
     long long now = utils::currentTimestampMs();
     long long remainingMs = item.expiry_at - now;
 
-    // Key expired since the lookup (defensive lazy expiration)
+    // Key expired since the lookup (defensive lazy expiration). Only count it
+    // if this call actually removed it; the background scanner may have won.
     if (remainingMs <= 0)
     {
-        del(key, s);
-        s->stats.expired_keys.fetch_add(1, std::memory_order_relaxed);
+        if (del(key, s) == 1)
+        {
+            s->stats.expired_keys.fetch_add(1, std::memory_order_relaxed);
+        }
         return resp::integer(-2);
     }
 
