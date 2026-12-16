@@ -1,5 +1,6 @@
 #include "config/config.hpp"
 #include "persistence/aof.hpp"
+#include "persistence/rdb.hpp"
 #include "persistence/replay.hpp"
 #include "server/server.hpp"
 #include "store/store.hpp"
@@ -21,13 +22,20 @@ int main()
     // 2. Create the in-memory store (one expiry scanner thread per shard)
     store* s = new_store(cfg.shards, cfg.ttl_scan_interval_ms);
 
-    // 3. Initialize AOF — replay existing log for crash recovery,
-    //    then open the AOF file for appending new writes
+    // 3. Restore the latest RDB snapshot (if any), then replay the AOF on top
+    //    so writes recorded after the snapshot are not lost.
+    persistence::rdb_load(s, cfg);
     persistence::aof_replay(s, cfg);
     persistence::aof_init(cfg);
 
-    // 4. Start TCP server on the configured port
+    // 4. Start periodic atomic RDB snapshots on the configured interval
+    persistence::rdb_start(s, cfg);
+
+    // 5. Start TCP server on the configured port
     tcp_server(s, cfg);
+
+    persistence::rdb_stop();
+    persistence::aof_close();
 
     return 0;
 }

@@ -23,7 +23,8 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 - Environment-based configuration for `PORT`, `SHARDS`, AOF, and RDB settings
 - Queue-based AOF persistence with a dedicated writer thread and `always`, `everysec`, and `no` fsync modes
 - Human-readable, one-command-per-line AOF with automatic legacy RESP migration
-- Crash recovery by replaying the AOF at startup
+- Crash recovery by loading the latest snapshot and replaying the AOF at startup
+- Atomic JSON RDB snapshots on a configurable interval, written via temp file + fsync + rename
 
 ## Architecture
 
@@ -86,7 +87,7 @@ flowchart TB
     class MAIN,NEW,REPLAY,INIT,SERVE startup
 ```
 
-> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. Successful write commands are encoded on the event-loop thread and handed to a dedicated AOF writer thread through a queue. There is no resharding, per-shard actor thread, or RDB snapshotter yet. Those are roadmap items.
+> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. Successful write commands are encoded on the event-loop thread and handed to a dedicated AOF writer thread through a queue. A background RDB snapshot thread periodically captures the keyspace and writes an atomic JSON dump. There is no resharding or per-shard actor thread yet. Those are roadmap items.
 
 ### Request lifecycle
 
@@ -300,10 +301,10 @@ All settings are read from the process environment at startup (normally populate
 | `TTL_SCAN_INTERVAL_MS` | `1000` | Milliseconds between active TTL scanner sweeps per shard (`1`–`86400000`) |
 | `AOF_SYNC` | `everysec` | `always`, `everysec`, or `no` |
 | `AOF_PATH` | `data/appendonly.aof` | Append-only file location |
-| `RDB_PATH` | `data/dump.json` | Snapshot file location; reserved until RDB snapshots land |
-| `RDB_INTERVAL` | `60` | Seconds between snapshots; reserved until RDB snapshots land |
+| `RDB_PATH` | `data/dump.json` | JSON snapshot file location |
+| `RDB_INTERVAL` | `60` | Seconds between background RDB snapshots (`1`–`INT_MAX`) |
 
-`SHARDS` controls the fixed number of store partitions and their background expiry scanners; resharding at runtime is still a roadmap item. `RDB_PATH` and `RDB_INTERVAL` are parsed and available in the configuration struct, but RDB snapshotting is still a roadmap item. VeloxDB logs the loaded values at startup.
+`SHARDS` controls the fixed number of store partitions and their background expiry scanners; resharding at runtime is still a roadmap item. `RDB_INTERVAL` must be at least 1 second; invalid or out-of-range values log a warning and fall back to the default. VeloxDB logs the loaded values at startup.
 
 **AOF sync modes**
 
@@ -332,14 +333,37 @@ Arguments containing spaces, quotes, backslashes, or control characters are doub
 just format-aof data/appendonly.aof
 ```
 
+### RDB snapshots
+
+Every `RDB_INTERVAL` seconds a background thread snapshots the live keyspace to `RDB_PATH` as JSON:
+
+```json
+{
+  "version": 1,
+  "saved_at_ms": 1765870000000,
+  "entries": [
+    {
+      "key": "user:1",
+      "value": "alice",
+      "expiry_at": 0
+    }
+  ]
+}
+```
+
+Keys and values are stored as UTF-8 JSON strings when possible. Arbitrary binary keys or values are hex-encoded and marked with `"key_encoding": "hex"` / `"value_encoding": "hex"`. Expired entries are skipped during both save and load.
+
+Snapshots are atomic: the JSON is written to a unique temporary file in the same directory, `fsync`ed, and then `rename`d over `RDB_PATH` (followed by a best-effort directory `fsync`). A crash or concurrent reader therefore sees either the previous complete snapshot or the new complete snapshot, never a partial file. On save failure the temporary file is removed and the previous snapshot is left intact.
+
 ### Recovery
 
 On startup VeloxDB:
 
 1. Creates an empty sharded store (`new_store(cfg.shards, cfg.ttl_scan_interval_ms)`).
-2. Replays `AOF_PATH` into it, suppressing re-appends while replaying.
-3. Opens the AOF, creating it with a header if needed, and starts the dedicated writer thread.
-4. Starts the TCP event loop. On shutdown the writer thread drains queued writes, fsyncs, and is joined.
+2. Loads `RDB_PATH` if present, replacing the keyspace; malformed snapshots are ignored without touching the store.
+3. Replays `AOF_PATH` into it, suppressing re-appends while replaying, so writes made after the snapshot are applied on top.
+4. Opens the AOF, creating it with a header if needed, and starts the dedicated writer thread.
+5. Starts the periodic RDB snapshot thread and the TCP event loop. On shutdown the snapshot thread is joined and the AOF writer thread drains queued writes, fsyncs, and is closed.
 
 ## Benchmarks
 
@@ -404,11 +428,11 @@ VeloxDB/
 ├── justfile
 ├── .env.example
 ├── src/
-│   ├── main.cpp              # Load config → create store → replay AOF → open AOF → serve
+│   ├── main.cpp              # Load config → create store → load RDB → replay/open AOF → start snapshots → serve
 │   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL/INFO handlers
 │   ├── config/               # Environment-based configuration (PORT, SHARDS, AOF, RDB)
 │   ├── metrics/              # Atomic runtime counters exposed by INFO
-│   ├── persistence/          # AOF append/init and startup replay
+│   ├── persistence/          # AOF append/init, startup replay, and atomic JSON RDB snapshots
 │   ├── protocol/             # Incremental RESP parser, RESP encoder, and command struct
 │   ├── server/               # TCP event loop + epoll/kqueue poller
 │   ├── store/                # sharded unordered_map store, item + expiry metadata, TTL scanners
@@ -419,7 +443,7 @@ VeloxDB/
 ├── scripts/                  # run.sh, benchmark.sh, benchmark_summary.py, format_aof.py
 ├── data/                     # Runtime output (gitignored)
 ├── docs/                     # Notes and standards documentation
-└── third_party/              # Vendored json.hpp (not currently used)
+└── third_party/              # Vendored json.hpp (used for RDB snapshots)
 ```
 
 ## Roadmap
@@ -442,7 +466,7 @@ VeloxDB/
 ### Phase 3 — Reliability
 - [x] Active TTL expiry — background scanner per shard
 - [x] Queue-based AOF writer — dedicated thread, three sync modes
-- [ ] RDB snapshotting — atomic JSON dump, configurable interval
+- [x] RDB snapshotting — atomic JSON dump, configurable interval
 - [ ] Sharding — consistent hashing, reshard without restart
 - [ ] Replication — primary-replica model
 - [ ] Cluster mode
