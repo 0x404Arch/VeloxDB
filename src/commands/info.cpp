@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iomanip>
+#include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -34,8 +35,11 @@ namespace
         const long long now = utils::currentTimestampMs();
         long long ttl_sum = 0;
 
-        // Walk every shard, locking each one so the concurrent background
-        // scanner cannot mutate the map while we snapshot it.
+        // Hold routing stable while walking shards, then lock each shard so
+        // neither a concurrent background scanner nor a reshard can mutate the
+        // map while we snapshot it.
+        std::shared_lock<std::shared_mutex> route(s->routing_mutex);
+
         for (const auto& shard : s->shards)
         {
             std::lock_guard<std::mutex> lock(shard.mutex);
@@ -185,6 +189,18 @@ namespace
         return out;
     }
 
+    std::string cluster_section(const store* s)
+    {
+        std::string out = "# Cluster\r\n";
+
+        out += "cluster_enabled:1\r\n";
+        out += "cluster_shards:" + std::to_string(s->shard_count) + "\r\n";
+        out += "cluster_hash_slots:" + std::to_string(kHashSlotCount) + "\r\n";
+        out += "cluster_epoch:" + std::to_string(s->config_epoch.load()) + "\r\n";
+
+        return out;
+    }
+
     std::string keyspace_section(const keyspace_snapshot& snap)
     {
         std::string out = "# Keyspace\r\n";
@@ -239,6 +255,10 @@ std::string info_command_handler(store* s, std::vector<std::string> args)
     if (all || section == "commandstats")
     {
         out += commandstats_section(s);
+    }
+    if (all || section == "cluster")
+    {
+        out += cluster_section(s);
     }
     if (all || section == "keyspace")
     {

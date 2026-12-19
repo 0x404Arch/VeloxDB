@@ -23,3 +23,6 @@ std::string ttl_command_handler(store* s, std::vector<std::string> args);
 // INFO command handler
 std::string info_command_handler(store* s, std::vector<std::string> args);
 
+// CLUSTER command handler (hash slots, slot moves, live resharding)
+std::string cluster_command_handler(store* s, std::vector<std::string> args);
+

@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -399,9 +400,11 @@ namespace persistence
         std::vector<entry_copy> entries;
         const long long now = utils::currentTimestampMs();
 
-        // Lock all shards together so the snapshot is a consistent keyspace
-        // point-in-time rather than a mix of states from different shards.
+        // Hold routing stable and lock all shards together so the snapshot is
+        // a consistent keyspace point-in-time rather than a mix of states from
+        // different shards or a concurrent reshard.
         {
+            std::shared_lock<std::shared_mutex> routing(s->routing_mutex);
             std::vector<std::unique_lock<std::mutex>> locks;
             locks.reserve(s->shards.size());
 
@@ -589,6 +592,7 @@ namespace persistence
 
         // Only replace the existing keyspace once the whole snapshot parsed.
         {
+            std::shared_lock<std::shared_mutex> routing(s->routing_mutex);
             std::vector<std::unique_lock<std::mutex>> locks;
             locks.reserve(s->shards.size());
 
@@ -606,7 +610,10 @@ namespace persistence
 
             for (auto& [key, value] : loaded)
             {
-                const std::size_t idx = shard_index(s, key);
+                const std::size_t slot =
+                    static_cast<std::size_t>(hash_slot(key));
+                const std::size_t idx =
+                    s->slot_owners[static_cast<std::size_t>(slot)];
                 s->shards[idx].data.emplace(std::move(key), std::move(value));
             }
         }

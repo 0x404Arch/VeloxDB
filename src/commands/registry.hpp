@@ -21,6 +21,7 @@ inline std::unordered_map<std::string, handler_func> registry = {
     {"EXPIRE", expiry_command_handler},
     {"TTL", ttl_command_handler},
     {"INFO", info_command_handler},
+    {"CLUSTER", cluster_command_handler},
 };
 
 // Command handler

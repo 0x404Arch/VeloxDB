@@ -16,7 +16,8 @@ A Redis-compatible key-value store built from scratch in C++17 with zero externa
 - Centralized RESP encoder for all replies (simple strings, errors, integers, bulk strings, arrays)
 - Commands: `GET`, `SET`, `DEL`, `EXPIRE`, `TTL`, `INFO`
 - Atomic runtime metrics exposed by `INFO` (`server`, `clients`, `memory`, `stats`, `commandstats`, `keyspace`)
-- Single-threaded, non-blocking event loop over a hash-sharded store with per-shard locking
+- Single-threaded, non-blocking event loop over a Redis-style hash-slot-sharded store with per-shard locking
+- 16,384 hash slots (`CRC16(key) % 16384`, with `{hash-tag}` support), live slot migration, and resharding without restart
 - Platform I/O layer: `epoll` on Linux, `kqueue` on macOS
 - Per-connection input/output buffers with pipelined command parsing and partial-write handling
 - Lazy TTL expiry on key access plus active expiry via a background scanner thread per shard
@@ -87,7 +88,7 @@ flowchart TB
     class MAIN,NEW,REPLAY,INIT,SERVE startup
 ```
 
-> **Design note:** the event loop is single-threaded, but the keyspace is split into `SHARDS` partitions (fixed at startup) with one mutex and one background TTL scanner thread per shard. Successful write commands are encoded on the event-loop thread and handed to a dedicated AOF writer thread through a queue. A background RDB snapshot thread periodically captures the keyspace and writes an atomic JSON dump. There is no resharding or per-shard actor thread yet. Those are roadmap items.
+> **Design note:** the event loop is single-threaded, and the keyspace is partitioned into internal shards with one mutex and one background TTL scanner thread per shard. Keys are assigned to one of 16,384 Redis Cluster-style hash slots using `CRC16(key) % 16384` (keys with `{tag}` hash only the tag); a routing table maps each slot to its owning shard. Slots can be migrated live with `CLUSTER SETSLOT ... NODE` / `move_slot()`, and the whole keyspace can be rebalanced onto a new shard count with `CLUSTER RESHARD` / `reshard()` without restarting the server. Successful write commands are encoded on the event-loop thread and handed to a dedicated AOF writer thread through a queue. A background RDB snapshot thread periodically captures the keyspace and writes an atomic JSON dump.
 
 ### Request lifecycle
 
@@ -135,7 +136,17 @@ A partial command stays in `connection.inbuf` until the rest arrives. Pipelined 
 | `DEL` | `DEL key` | Integer `1` if deleted, `0` otherwise |
 | `EXPIRE` | `EXPIRE key seconds` | Integer `1` if the key exists, `0` otherwise |
 | `TTL` | `TTL key` | `-2` missing key, `-1` no expiry, otherwise seconds |
-| `INFO` | `INFO [section]` | Bulk string of metrics; sections: `server`, `clients`, `memory`, `stats`, `commandstats`, `keyspace` |
+| `INFO` | `INFO [section]` | Bulk string of metrics; sections: `server`, `clients`, `memory`, `stats`, `commandstats`, `cluster`, `keyspace` |
+| `CLUSTER KEYSLOT` | `CLUSTER KEYSLOT key` | Integer hash slot in `0..16383` |
+| `CLUSTER INFO` | `CLUSTER INFO` | Bulk string of cluster/sharding status |
+| `CLUSTER SLOTS` | `CLUSTER SLOTS` | Array of slot ranges and owning shard nodes |
+| `CLUSTER SHARDS` | `CLUSTER SHARDS` | Array of shard maps (Redis 7 format) |
+| `CLUSTER NODES` | `CLUSTER NODES` | Bulk string Redis-style nodes listing |
+| `CLUSTER MYID` | `CLUSTER MYID` | Synthetic 40-character node id |
+| `CLUSTER COUNTKEYSINSLOT` | `CLUSTER COUNTKEYSINSLOT slot` | Integer key count in the slot |
+| `CLUSTER GETKEYSINSLOT` | `CLUSTER GETKEYSINSLOT slot count` | Array of keys in the slot |
+| `CLUSTER SETSLOT` | `CLUSTER SETSLOT slot NODE shard` | `+OK`; migrates the slot and its keys to the target shard |
+| `CLUSTER RESHARD` | `CLUSTER RESHARD [shards]` | `+OK`; rebalances all 16,384 slots across the given (or current) shard count |
 
 Notes:
 
@@ -145,6 +156,8 @@ Notes:
 - `EXPIRE` takes whole seconds; a negative value sets an expiry in the past, so the key is removed on its next access.
 - `TTL` returns at least `1` for a key that still exists with sub-second time remaining.
 - `INFO` with no argument (or `INFO all`) returns every section. Section names are case-insensitive; an unknown section returns an empty bulk string.
+- `CLUSTER KEYSLOT` uses CRC16-CCITT (XMODEM) modulo 16,384, matching Redis Cluster. `{tag}` hash tags hash only the substring between the first `{` and the next `}`, so related keys land in the same slot.
+- `CLUSTER SETSLOT slot NODE shard` accepts a decimal shard index, `node-<index>`, or the synthetic node id returned by `CLUSTER SLOTS`/`NODES`/`SHARDS`. `CLUSTER REBALANCE` is an alias for `CLUSTER RESHARD`.
 
 ### Metrics and `INFO`
 
@@ -194,7 +207,24 @@ Counters are atomic so the background scanner threads can update them safely. `k
 
 ### Active TTL expiry
 
-Each shard has a dedicated background scanner thread. Every `TTL_SCAN_INTERVAL_MS` (default `1000` ms) it sweeps that shard's keyspace in bounded chunks, removing entries whose `expiry_at` has passed. Chunks release the shard mutex between batches so command handlers are not blocked for a full keyspace scan. Keys are still checked lazily on access, so an expired key is never observable even before the scanner reaches it, and `expired_keys` counts each removal once. Scanner threads stop and are joined when the store is destroyed.
+Each shard has a dedicated background scanner thread. Every `TTL_SCAN_INTERVAL_MS` (default `1000` ms) it sweeps that shard's keyspace in bounded chunks, removing entries whose `expiry_at` has passed. Chunks release the shard mutex between batches so command handlers are not blocked for a full keyspace scan. Keys are still checked lazily on access, so an expired key is never observable even before the scanner reaches it, and `expired_keys` counts each removal once. Scanner threads stop and are joined when the store is destroyed; a live reshard pauses them, swaps the shard topology, and restarts one scanner per new shard.
+
+### Sharding and live resharding
+
+Every key maps to one of 16,384 fixed hash slots:
+
+```text
+slot = CRC16(key) % 16384
+```
+
+The store keeps a routing table (`slot_owners[16384]`) mapping each slot to a shard. Reads and writes take a shared routing lock, resolve the key's slot to its owner shard, and then lock only that shard. At startup the slots are split into contiguous balanced ranges across `SHARDS` shards (for example, 4 shards get 4,096 slots each).
+
+There are two ways to reshard without restarting the server:
+
+- **Move a slot or range:** `move_slot(s, slot, target)` / `move_slot_range(s, first, last, target)` (or `CLUSTER SETSLOT slot NODE target`) takes the routing lock exclusively, locks the source and destination shards in index order, migrates every key in the slot range, and updates the routing table atomically. In-flight operations therefore never see a partially moved slot.
+- **Rebalance/resize the whole store:** `reshard(s, new_shard_count)` (or `CLUSTER RESHARD new_shard_count`) stops the expiry scanners, takes the routing lock exclusively, locks all old shards, redistributes entries into a freshly built shard set with a balanced slot assignment, swaps the topology, and restarts the scanners. The server stays up and all existing keys and TTLs remain accessible.
+
+The routing table is also held stable during RDB snapshots/loads and `INFO` keyspace scans. Each migration bumps `cluster_epoch`, exposed by `CLUSTER INFO` and `INFO cluster`.
 
 ### RESP wire format
 
@@ -297,14 +327,14 @@ All settings are read from the process environment at startup (normally populate
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | `6379` | TCP port to bind (`1`–`65535`) |
-| `SHARDS` | `1` | Number of keyspace shards (`1`–`1024`), fixed at startup |
+| `SHARDS` | `1` | Initial number of keyspace shards (`1`–`1024`); live resharding can change it without restart |
 | `TTL_SCAN_INTERVAL_MS` | `1000` | Milliseconds between active TTL scanner sweeps per shard (`1`–`86400000`) |
 | `AOF_SYNC` | `everysec` | `always`, `everysec`, or `no` |
 | `AOF_PATH` | `data/appendonly.aof` | Append-only file location |
 | `RDB_PATH` | `data/dump.json` | JSON snapshot file location |
 | `RDB_INTERVAL` | `60` | Seconds between background RDB snapshots (`1`–`INT_MAX`) |
 
-`SHARDS` controls the fixed number of store partitions and their background expiry scanners; resharding at runtime is still a roadmap item. `RDB_INTERVAL` must be at least 1 second; invalid or out-of-range values log a warning and fall back to the default. VeloxDB logs the loaded values at startup.
+`SHARDS` sets the initial number of store partitions and their background expiry scanners. Hash slots are distributed evenly across them, and `CLUSTER RESHARD <n>` / `reshard()` can change the shard count at runtime without restarting or losing keys. `RDB_INTERVAL` must be at least 1 second; invalid or out-of-range values log a warning and fall back to the default. VeloxDB logs the loaded values at startup.
 
 **AOF sync modes**
 
@@ -435,7 +465,7 @@ VeloxDB/
 │   ├── persistence/          # AOF append/init, startup replay, and atomic JSON RDB snapshots
 │   ├── protocol/             # Incremental RESP parser, RESP encoder, and command struct
 │   ├── server/               # TCP event loop + epoll/kqueue poller
-│   ├── store/                # sharded unordered_map store, item + expiry metadata, TTL scanners
+│   ├── store/                # hash-slot sharded maps, CRC16 slots, live migration/reshard, TTL scanners
 │   └── utils/                # Logger, time, string helpers
 ├── web/                      # Landing page
 ├── tests/                    # Unit + end-to-end test suite (CTest)
@@ -467,7 +497,7 @@ VeloxDB/
 - [x] Active TTL expiry — background scanner per shard
 - [x] Queue-based AOF writer — dedicated thread, three sync modes
 - [x] RDB snapshotting — atomic JSON dump, configurable interval
-- [ ] Sharding — consistent hashing, reshard without restart
+- [x] Sharding — Redis-style 16,384 hash slots (CRC16), live slot migration, reshard without restart
 - [ ] Replication — primary-replica model
 - [ ] Cluster mode
 
