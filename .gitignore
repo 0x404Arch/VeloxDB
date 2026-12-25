@@ -16,5 +16,3 @@ __pycache__/
 # macOS system files
 .DS_Store
 
-# Industry standards documentation (C++)
-docs/Industry-Standards-CPP.md
