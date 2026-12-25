@@ -1514,6 +1514,10 @@ ul {
     gap: 12px;
 }
 
+.panel-head .tablist {
+    max-width: 100%;
+}
+
 .panel-title {
     font-family: var(--font-display);
     font-size: 20px;
@@ -1602,12 +1606,20 @@ ul {
 
 .env-row {
     display: grid;
-    grid-template-columns: 150px 1fr;
+    grid-template-columns: minmax(0, 104px) minmax(0, 1fr);
     align-items: start;
     gap: 8px;
     padding: 10px 16px;
     border-bottom: 1px solid var(--border-subtle);
     font-size: 12px;
+}
+
+.env-row > * {
+    min-width: 0;
+}
+
+.env-row .c-muted {
+    overflow-wrap: anywhere;
 }
 
 .env-row:last-child {
@@ -1669,6 +1681,10 @@ ul {
     display: grid;
     gap: 32px;
     align-items: start;
+}
+
+.bench-grid > * {
+    min-width: 0;
 }
 
 @media (min-width: 1024px) {
@@ -1990,6 +2006,10 @@ ul {
     align-items: stretch;
 }
 
+.two-col > * {
+    min-width: 0;
+}
+
 @media (min-width: 1024px) {
     .commands-grid {
         grid-template-columns: 1.05fr 0.95fr;
@@ -2122,6 +2142,7 @@ ul {
 
 .cli-history {
     flex: 1;
+    min-width: 0;
     min-height: 260px;
     max-height: 360px;
     overflow-y: auto;

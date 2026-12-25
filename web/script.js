@@ -1,4 +1,4 @@
-/* VeloxDB — Standalone Interactive Script (Pure Vanilla JS, Zero Dependencies) */
+
 (function () {
   "use strict";
 
