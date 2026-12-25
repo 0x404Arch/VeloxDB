@@ -1,522 +1,682 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VeloxDB — Redis-Compatible Key-Value Store in C++17</title>
     <meta name="description"
-        content="VeloxDB is a Redis-compatible key-value store built from scratch in C++17 with zero external dependencies. Single-threaded event loop, epoll/kqueue I/O, AOF persistence.">
-    <link rel="icon" type="image/png" href="assets/logo.png" sizes="64x64">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
+        content="VeloxDB is a Redis-compatible key-value store built from scratch in C++17 with zero external dependencies. Single-threaded event loop, epoll/kqueue I/O, AOF persistence." />
+    <meta property="og:title" content="VeloxDB — Redis-Compatible Key-Value Store in C++17" />
+    <meta property="og:description"
+        content="VeloxDB is a Redis-compatible key-value store built from scratch in C++17 with zero external dependencies. Single-threaded event loop, epoll/kqueue I/O, AOF persistence." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/png" href="./assets/logo-2.png" sizes="64x64" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-        href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+        href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=DM+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap"
+        rel="stylesheet" />
+    <link rel="stylesheet" href="./style.css" />
 </head>
 
 <body>
+    <div class="velox-noise" aria-hidden="true"></div>
+    <a href="#main-content" class="sr-only skip-link">Skip to content</a>
 
-    <!-- NAVBAR -->
-    <nav id="navbar">
-        <a href="#top" class="nav-logo">
-            <img src="assets/logo.png" alt="VeloxDB logo" width="50" height="50" />
-            <span class="nav-logo-text">VeloxDB</span>
-        </a>
-        <ul class="nav-links">
-            <li><a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank"
-                    rel="noopener">Docs</a></li>
-            <li><a href="#features">Features</a></li>
-            <li><a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener">GitHub</a></li>
-            <li><a href="#start" class="nav-cta">Get Started</a></li>
-        </ul>
-        <div class="hamburger" id="hamburger" onclick="toggleMenu()" aria-label="Toggle menu" role="button"
-            tabindex="0">
-            <span></span><span></span><span></span>
+    <!-- Navbar -->
+    <header id="navbar" class="navbar">
+        <div class="container navbar-inner">
+            <a href="#top" class="brand">
+                <span class="brand-logo-wrap">
+                    <img src="./assets/logo.png" alt="VeloxDB logo" width="28" height="28"
+                        referrerpolicy="no-referrer" class="brand-logo" />
+                </span>
+                <span class="brand-name">VeloxDB</span>
+            </a>
+
+            <nav aria-label="Primary navigation" class="nav-links">
+                <a href="#features" class="nav-link">Features</a>
+                <a href="#architecture" class="nav-link">Architecture</a>
+                <a href="#benchmarks" class="nav-link">Benchmarks</a>
+                <a href="#commands" class="nav-link">Commands</a>
+                <a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank"
+                    rel="noopener noreferrer" class="nav-link">
+                    Docs
+                </a>
+            </nav>
+
+            <div class="nav-actions">
+                <a href="#start" class="btn btn-primary btn-nav nav-cta-desktop">Get Started</a>
+                <button type="button" id="menu-toggle" class="menu-toggle" aria-label="Open navigation menu"
+                    aria-expanded="false" aria-controls="mobile-nav">
+                    <svg id="menu-icon-open" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                        <line x1="4" y1="6" x2="20" y2="6" />
+                        <line x1="4" y1="12" x2="20" y2="12" />
+                        <line x1="4" y1="18" x2="20" y2="18" />
+                    </svg>
+                    <svg id="menu-icon-close" class="icon hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                </button>
+            </div>
         </div>
-    </nav>
+    </header>
 
-    <!-- MOBILE MENU -->
-    <div class="mobile-menu" id="mobileMenu">
-        <a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank" rel="noopener">Docs</a>
-        <a href="#features" onclick="toggleMenu()">Features</a>
-        <a href="#start" onclick="toggleMenu()">Get Started</a>
-        <a href="https://github.com/0x404Arch/VeloxDB.git" target="_blank" rel="noopener">GitHub</a>
+    <div id="mobile-nav" class="mobile-nav" hidden>
+        <nav aria-label="Mobile navigation" class="mobile-nav-list">
+            <a href="#features" class="mobile-nav-link">Features</a>
+            <a href="#architecture" class="mobile-nav-link">Architecture</a>
+            <a href="#benchmarks" class="mobile-nav-link">Benchmarks</a>
+            <a href="#commands" class="mobile-nav-link">Commands</a>
+            <a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank"
+                rel="noopener noreferrer" class="mobile-nav-link">
+                Docs
+            </a>
+            <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener noreferrer"
+                class="mobile-nav-link">
+                GitHub
+            </a>
+            <a href="#start" class="btn btn-primary mobile-nav-cta">Get Started</a>
+        </nav>
     </div>
 
-    <!-- 1. HERO -->
-    <section class="hero" id="top">
-        <div class="hero-grid"></div>
-        <div class="hero-glow"></div>
+    <main id="main-content">
+        <!-- Hero -->
+        <section id="top" class="hero">
+            <div class="hero-bg-grid" aria-hidden="true"></div>
+            <div class="hero-bg-glow" aria-hidden="true"></div>
 
-        <h1>A <em>leaner</em> way to<br>store key-value data</h1>
+            <div class="container hero-inner">
+                <div class="hero-grid">
+                    <div>
+                        <p class="hero-kicker velox-enter">
+                            <span>C++17</span>
+                            <span class="kicker-sep" aria-hidden="true">·</span>
+                            <span>POSIX epoll / kqueue</span>
+                            <span class="kicker-sep" aria-hidden="true">·</span>
+                            <span>Zero external dependencies</span>
+                        </p>
 
-        <p class="hero-sub">
-            Redis-compatible key-value store built from scratch in C++17.
-            Single-threaded event loop. epoll / kqueue I/O. Zero external dependencies.
-        </p>
+                        <h1 class="hero-title velox-enter-1">
+                            A <em>leaner</em> way to store key-value data
+                        </h1>
 
-        <div class="hero-actions">
-            <a href="#start" class="btn-primary">
-                Get Started
-                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-                    <path d="M2 7h10M7 2l5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
-                        stroke-linejoin="round" />
-                </svg>
-            </a>
-            <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener" class="btn-secondary">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                    <path
-                        d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-                </svg>
-                View on GitHub
-            </a>
-        </div>
+                        <p class="hero-subtitle velox-enter-2">
+                            Redis-compatible key-value store built from scratch in C++17. Single-threaded event
+                            loop, 16,384 hash slots, queue-based AOF, and atomic JSON RDB snapshots.
+                        </p>
 
-        <div class="hero-terminal">
-            <div class="terminal-bar">
-                <span class="terminal-dot red"></span>
-                <span class="terminal-dot yellow"></span>
-                <span class="terminal-dot green"></span>
-                <span class="terminal-title">redis-cli -p 6379</span>
-            </div>
-            <div class="terminal-body">
-                <div><span class="t-comment"># works with any Redis client</span></div>
-                <div><span class="t-prompt">❯ </span><span class="t-cmd">SET</span> <span class="t-key">user:1</span>
-                    <span class="t-val">"john doe"</span>
-                </div>
-                <div><span class="t-ok">OK</span></div>
-                <div><span class="t-prompt">❯ </span><span class="t-cmd">EXPIRE</span> <span class="t-key">user:1</span>
-                    <span class="t-val">3600</span>
-                </div>
-                <div><span class="t-num">(integer) 1</span></div>
-                <div><span class="t-prompt">❯ </span><span class="t-cmd">TTL</span> <span class="t-key">user:1</span>
-                </div>
-                <div><span class="t-num">(integer) 3598</span></div>
-                <div><span class="t-prompt">❯ </span><span class="t-cmd">INFO</span> <span class="t-val">stats</span>
-                </div>
-                <div><span class="t-info">total_commands_processed:8</span></div>
-                <div><span class="t-info">instantaneous_ops_per_sec:0</span></div>
-            </div>
-        </div>
-
-        <!-- Compat strip -->
-        <div class="hero-compat">
-            <div class="compat-heading">
-                <div class="compat-title">Works with your <span>existing Redis clients</span></div>
-                <div class="compat-subtitle">
-                    <span>Drop-in Redis replacement</span> · <span>Zero config</span>
-                </div>
-            </div>
-
-            <div class="compat-carousel-wrap">
-                <div class="compat-carousel">
-                    <!-- First set -->
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>go-redis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>redis-py</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>ioredis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>Jedis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>redis-cli</span>
-                    <!-- Duplicate for seamless loop -->
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>go-redis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>redis-py</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>ioredis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>Jedis</span>
-                    <span class="compat-pill"><span class="compat-pill-dot"></span>redis-cli</span>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- 2. FEATURES + BENCHMARK -->
-    <section id="features">
-        <div class="section-inner">
-            <div class="features-header reveal">
-                <div class="section-tag">Why VeloxDB</div>
-                <h2 class="section-title">Built for clarity,<br>measured honestly</h2>
-                <p class="section-desc">A small, dependency-free engine with a predictable request path — benchmarked
-                    against Redis on the same machine.</p>
-            </div>
-
-            <div class="features-grid reveal">
-                <div class="feature-card">
-                    <div class="feature-icon">🔌</div>
-                    <div class="feature-title">Redis Compatible</div>
-                    <div class="feature-desc">Speaks the RESP wire protocol — arrays of bulk strings. Works with
-                        redis-cli and any standard Redis client, with no migration cost.</div>
-                </div>
-                <div class="feature-card">
-                    <div class="feature-icon">🧵</div>
-                    <div class="feature-title">Single-Threaded Loop</div>
-                    <div class="feature-desc">One non-blocking event loop over one shared store. No cross-thread
-                        locking, no coordination overhead — just a straight-line request path.</div>
-                </div>
-                <div class="feature-card">
-                    <div class="feature-icon">⚡</div>
-                    <div class="feature-title">Pipelined I/O</div>
-                    <div class="feature-desc">An incremental parser executes multiple commands per read, while replies
-                        accumulate in a per-connection buffer until the socket drains.</div>
-                </div>
-                <div class="feature-card">
-                    <div class="feature-icon">💾</div>
-                    <div class="feature-title">AOF Persistence</div>
-                    <div class="feature-desc">A human-readable, one-command-per-line append-only log with
-                        <em>always</em>, <em>everysec</em>, and <em>no</em> fsync modes. Crash recovery replays it at
-                        startup.
-                    </div>
-                </div>
-                <div class="feature-card">
-                    <div class="feature-icon">📊</div>
-                    <div class="feature-title">Atomic Metrics</div>
-                    <div class="feature-desc">Lock-free <code>std::atomic</code> counters expose live stats through
-                        INFO: server, clients, memory, stats, commandstats, and keyspace.</div>
-                </div>
-                <div class="feature-card">
-                    <div class="feature-icon">📦</div>
-                    <div class="feature-title">Zero Dependencies</div>
-                    <div class="feature-desc">C++17 and POSIX only. epoll on Linux, kqueue on macOS. Configure with
-                        environment variables — no config files required.</div>
-                </div>
-            </div>
-
-            <div class="benchmark-block reveal">
-                <div class="benchmark-intro">
-                    <div class="section-tag">Performance</div>
-                    <h2 class="section-title">Measured against Redis 8.0.3</h2>
-                    <p class="section-desc">Apple M2 · macOS 15 (arm64) · 100K requests per test · 50 clients ·
-                        100-byte values · 1M-key keyspace · median of 3 runs.</p>
-
-                    <div class="bench-bar-wrap">
-                        <div class="bench-bar-label">
-                            <span>VeloxDB SET</span>
-                            <span style="color:var(--primary)">76,687/sec</span>
-                        </div>
-                        <div class="bench-bar-track">
-                            <div class="bench-bar-fill" data-width="54.1"></div>
-                        </div>
-
-                        <div class="bench-bar-label">
-                            <span>Redis 8.0.3 SET</span>
-                            <span>141,844/sec</span>
-                        </div>
-                        <div class="bench-bar-track">
-                            <div class="bench-bar-fill redis" data-width="100"></div>
-                        </div>
-
-                        <div class="bench-bar-label">
-                            <span>VeloxDB GET</span>
-                            <span style="color:var(--primary)">142,045/sec</span>
-                        </div>
-                        <div class="bench-bar-track">
-                            <div class="bench-bar-fill" data-width="86.5"></div>
-                        </div>
-
-                        <div class="bench-bar-label">
-                            <span>Redis 8.0.3 GET</span>
-                            <span>164,204/sec</span>
-                        </div>
-                        <div class="bench-bar-track">
-                            <div class="bench-bar-fill redis" data-width="100"></div>
+                        <div class="hero-cta-row velox-enter-3">
+                            <a href="#start" class="btn btn-primary">
+                                Get Started
+                                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M5 12h14" />
+                                    <path d="m12 5 7 7-7 7" />
+                                </svg>
+                            </a>
+                            <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener noreferrer"
+                                class="btn btn-secondary">
+                                <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path
+                                        d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+                                </svg>
+                                View on GitHub
+                            </a>
                         </div>
                     </div>
 
-                    <p class="bench-note">
-                        VeloxDB is single-threaded and <code>SHARDS</code> is not implemented yet, so this is a
-                        single-core comparison. Redis persistence was disabled; VeloxDB ran with its AOF pointed at
-                        <code>/dev/null</code> (no fsync).
+                    <div class="velox-enter-2">
+                        <div class="terminal-card">
+                            <div class="terminal-head">
+                                <div class="terminal-title">
+                                    <img src="./assets/logo-2.png" alt="" aria-hidden="true"
+                                        width="22" height="16" referrerpolicy="no-referrer" class="terminal-logo" />
+                                    <span>redis-cli -p 6379</span>
+                                </div>
+                                <button type="button" id="hero-replay" class="replay-btn"
+                                    aria-label="Replay terminal session">
+                                    <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                        aria-hidden="true">
+                                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                                        <path d="M3 3v5h5" />
+                                    </svg>
+                                    Replay
+                                </button>
+                            </div>
+
+                            <div id="hero-terminal-body" class="terminal-body"></div>
+                        </div>
+
+                        <div class="terminal-foot">
+                            <span>RESP wire protocol</span>
+                            <span>Default listener 0.0.0.0:6379</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="facts-strip">
+                    <div class="fact-cell">
+                        <div class="fact-value">142,045/s</div>
+                        <div class="fact-label">Single-core GET (-P 1)</div>
+                    </div>
+                    <div class="fact-cell">
+                        <div class="fact-value">689,655/s</div>
+                        <div class="fact-label">Pipelined GET (-P 16)</div>
+                    </div>
+                    <div class="fact-cell">
+                        <div class="fact-value">16,384 slots</div>
+                        <div class="fact-label">CRC16 sharding &amp; live reshard</div>
+                    </div>
+                    <div class="fact-cell">
+                        <div class="fact-value">AOF + RDB</div>
+                        <div class="fact-label">Writer thread &amp; atomic JSON dumps</div>
+                    </div>
+                </div>
+
+                <div class="compat-row">
+                    <div>
+                        <p class="compat-title">
+                            Works with your <span class="c-primary">existing Redis clients</span>
+                        </p>
+                        <p class="compat-sub">Drop-in Redis replacement · Zero config</p>
+                    </div>
+
+                    <div aria-label="Compatible Redis clients" class="compat-clients">
+                        <span class="compat-client">go-redis</span>
+                        <span class="compat-sep" aria-hidden="true">/</span>
+                        <span class="compat-client">redis-py</span>
+                        <span class="compat-sep" aria-hidden="true">/</span>
+                        <span class="compat-client">ioredis</span>
+                        <span class="compat-sep" aria-hidden="true">/</span>
+                        <span class="compat-client">Jedis</span>
+                        <span class="compat-sep" aria-hidden="true">/</span>
+                        <span class="compat-client">redis-cli</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Features -->
+        <section id="features" class="section">
+            <div class="container">
+                <div class="section-head section-head-md velox-reveal">
+                    <div style="max-width: 576px">
+                        <p class="eyebrow">Why VeloxDB</p>
+                        <h2 class="section-title section-title-lg">Built for clarity, measured honestly</h2>
+                    </div>
+                    <p class="section-desc" style="max-width: 448px">
+                        A dependency-free C++17 engine with hash-slot sharding, dedicated persistence threads,
+                        and a predictable request path.
                     </p>
                 </div>
 
-                <div class="benchmark-table-wrap">
-                    <div class="benchmark-table">
-                        <div class="bench-header">
-                            <span>Command</span>
-                            <span>VeloxDB</span>
-                            <span>Redis</span>
-                            <span style="text-align:right">Ratio</span>
+                <div id="features-grid" class="features-grid velox-reveal"></div>
+            </div>
+        </section>
+
+        <!-- Architecture -->
+        <section id="architecture" class="section section-alt">
+            <div class="container">
+                <div class="section-head section-head-lg velox-reveal">
+                    <div style="max-width: 672px">
+                        <p class="eyebrow">Architecture</p>
+                        <h2 class="section-title">Live request lifecycle &amp; recovery flow</h2>
+                        <p class="section-desc" style="margin-top: 16px">
+                            Auto-advancing walkthrough of how VeloxDB routes RESP commands, shards keys across
+                            16,384 slots, persists writes off-thread, and recovers on startup.
+                        </p>
+                    </div>
+
+                    <div class="arch-controls">
+                        <div role="tablist" aria-label="Architecture view" class="tablist">
+                            <button type="button" role="tab" aria-selected="true" data-arch-tab="lifecycle"
+                                class="tab-btn is-active">
+                                Request Flow
+                            </button>
+                            <button type="button" role="tab" aria-selected="false" data-arch-tab="startup"
+                                class="tab-btn">
+                                Startup Recovery
+                            </button>
                         </div>
-                        <div class="bench-section-label">Standard</div>
-                        <div class="bench-row">
-                            <span class="bench-cmd">SET</span>
-                            <span class="bench-velox">76,687/s</span>
-                            <span class="bench-redis">141,844/s</span>
-                            <span class="bench-ratio">54.1%</span>
+
+                        <button type="button" id="arch-play-toggle" class="play-btn">
+                            <svg id="arch-icon-pause" class="icon-sm c-primary-light" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                aria-hidden="true">
+                                <rect x="6" y="4" width="4" height="16" />
+                                <rect x="14" y="4" width="4" height="16" />
+                            </svg>
+                            <svg id="arch-icon-play" class="icon-sm c-primary-light hidden" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="6 3 20 12 6 21 6 3" />
+                            </svg>
+                            <span id="arch-play-label">Pause</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="arch-canvas velox-reveal">
+                    <div class="arch-meta">
+                        <div class="arch-legend">
+                            <span class="legend-item">
+                                <span class="swatch swatch-io" aria-hidden="true"></span>
+                                Event loop / I/O
+                            </span>
+                            <span class="legend-item">
+                                <span class="swatch swatch-store" aria-hidden="true"></span>
+                                Sharded store
+                            </span>
+                            <span class="legend-item">
+                                <span class="swatch swatch-persist" aria-hidden="true"></span>
+                                Background persistence
+                            </span>
                         </div>
-                        <div class="bench-row">
-                            <span class="bench-cmd">GET</span>
-                            <span class="bench-velox">142,045/s</span>
-                            <span class="bench-redis">164,204/s</span>
-                            <span class="bench-ratio">86.5%</span>
+                        <span id="arch-counter" class="tabular">1 / 9</span>
+                    </div>
+
+                    <div id="arch-diagram-mount"></div>
+                    <div id="arch-inspector" class="inspector"></div>
+                    <div id="arch-progress" class="progress-track" aria-hidden="true"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Persistence & Sharding -->
+        <section id="persistence" class="section">
+            <div class="container">
+                <div class="section-head-narrow velox-reveal">
+                    <p class="eyebrow">Persistence &amp; Sharding</p>
+                    <h2 class="section-title">AOF + atomic RDB snapshots. 16,384 live hash slots.</h2>
+                </div>
+
+                <div class="two-col">
+                    <!-- Dual Persistence -->
+                    <div class="panel-card velox-reveal">
+                        <div class="panel-head">
+                            <h3 class="panel-title">Dual Persistence</h3>
+                            <div role="tablist" aria-label="Persistence format" class="tablist">
+                                <button type="button" role="tab" aria-selected="true" data-persist-tab="aof"
+                                    class="tab-btn is-active">
+                                    AOF Writer
+                                </button>
+                                <button type="button" role="tab" aria-selected="false" data-persist-tab="rdb"
+                                    class="tab-btn">
+                                    RDB Snapshots
+                                </button>
+                            </div>
                         </div>
-                        <div class="bench-section-label">Pipelined ×16</div>
-                        <div class="bench-row">
-                            <span class="bench-cmd">SET</span>
-                            <span class="bench-velox">276,243/s</span>
-                            <span class="bench-redis">869,565/s</span>
-                            <span class="bench-ratio">31.8%</span>
+
+                        <div id="persist-panel-aof" style="display: flex; flex-direction: column; flex: 1">
+                            <p class="panel-copy">
+                                Successful writes are encoded on the event-loop thread and enqueued for a
+                                dedicated AOF writer thread that drains batches to
+                                <code class="c-primary-light">AOF_PATH</code>. Legacy RESP-encoded AOF files
+                                migrate automatically on startup.
+                            </p>
+
+                            <div style="margin-top: 20px">
+                                <div role="tablist" aria-label="AOF fsync modes" class="tablist">
+                                    <button type="button" role="tab" aria-selected="false" data-aof-mode="always"
+                                        class="tab-btn tab-btn-subtle">
+                                        always
+                                    </button>
+                                    <button type="button" role="tab" aria-selected="true" data-aof-mode="everysec"
+                                        class="tab-btn tab-btn-subtle is-active">
+                                        everysec
+                                    </button>
+                                    <button type="button" role="tab" aria-selected="false" data-aof-mode="no"
+                                        class="tab-btn tab-btn-subtle">
+                                        no
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="aof-mode-box" class="mode-box"></div>
+
+                            <div class="panel-spacer-top">
+                                <p class="code-label">Human-readable AOF format (data/appendonly.aof)</p>
+                                <div class="code-block">
+                                    <div class="code-line"><span class="line-no">1</span><span class="c-dim"># VeloxDB
+                                            AOF v2</span></div>
+                                    <div class="code-line"><span class="line-no">2</span><span>SET user:1 alice</span>
+                                    </div>
+                                    <div class="code-line"><span class="line-no">3</span><span>DEL temp</span></div>
+                                    <div class="code-line"><span class="line-no">4</span><span>EXPIRE user:1 1000</span>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                        <div class="bench-row">
-                            <span class="bench-cmd">GET</span>
-                            <span class="bench-velox">689,655/s</span>
-                            <span class="bench-redis">1,190,476/s</span>
-                            <span class="bench-ratio">57.9%</span>
+
+                        <div id="persist-panel-rdb" class="hidden"
+                            style="display: flex; flex-direction: column; flex: 1">
+                            <p class="panel-copy">
+                                Every <code class="c-primary-light">RDB_INTERVAL</code> seconds, a background
+                                thread writes the live keyspace to a unique temp file in the same directory, calls
+                                <code class="c-soft">fsync()</code>, and atomically renames over
+                                <code class="c-primary-light">RDB_PATH</code>. Binary keys or values use hex
+                                encoding automatically.
+                            </p>
+
+                            <div class="code-block" style="margin-top: 20px; line-height: 1.65">
+                                <pre>{
+  "version": 1,
+  "saved_at_ms": 1765870000000,
+  "entries": [
+    {
+      "key": "user:1",
+      "value": "alice",
+      "expiry_at": 0
+    }
+  ]
+}</pre>
+                            </div>
+
+                            <p class="panel-spacer-top mono"
+                                style="font-size: 12px; line-height: 1.65; color: var(--text-dim)">
+                                Crash recovery loads RDB_PATH first (ignoring malformed files), then replays
+                                AOF_PATH on top while suppressing re-appends.
+                            </p>
                         </div>
                     </div>
-                    <p class="bench-table-note">Raw numbers and methodology live in the
-                        <a href="https://github.com/0x404Arch/VeloxDB/blob/main/docs/BENCHMARKING.md" target="_blank"
-                            rel="noopener">benchmarking docs</a>.
+
+                    <!-- Hash-Slot Sharding -->
+                    <div class="panel-card velox-reveal" style="transition-delay: 80ms">
+                        <div class="panel-head">
+                            <h3 class="panel-title">Hash-Slot Sharding</h3>
+                            <span class="mono c-ok" style="font-size: 12px">Live resharding</span>
+                        </div>
+
+                        <p class="panel-copy" style="margin-top: 12px">
+                            Every key maps to <code class="c-primary-light">CRC16(key) % 16384</code> with
+                            <code class="c-soft">{tag}</code> support. Reads and writes take a shared routing
+                            lock on <code class="c-soft">slot_owners[16384]</code>, then lock only the owning
+                            shard. Migrate slots live with <code class="c-soft">CLUSTER SETSLOT</code> or
+                            rebalance all shards with <code class="c-soft">CLUSTER RESHARD</code> without
+                            restarting.
+                        </p>
+
+                        <div id="env-table" class="env-table"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Benchmarks -->
+        <section id="benchmarks" class="section section-alt">
+            <div class="container">
+                <div class="section-head section-head-lg velox-reveal">
+                    <div style="max-width: 672px">
+                        <p class="eyebrow">Benchmarks</p>
+                        <h2 class="section-title">Measured against Redis 8.0.3</h2>
+                        <p class="mono c-muted" style="margin-top: 16px; font-size: 13px; line-height: 1.65">
+                            Apple M2 (macOS 15, arm64) · VeloxDB bc61a03 · 100,000 requests · 50 clients ·
+                            100-byte values · 1,000,000-key keyspace · median of 3 runs.
+                        </p>
+                    </div>
+
+                    <div class="arch-controls">
+                        <div role="tablist" aria-label="Benchmark dataset" class="tablist">
+                            <button type="button" role="tab" aria-selected="true" data-bench-view="redis"
+                                class="tab-btn is-active">
+                                vs Redis 8.0.3
+                            </button>
+                            <button type="button" role="tab" aria-selected="false" data-bench-view="persistence"
+                                class="tab-btn">
+                                AOF Persistence Cost
+                            </button>
+                        </div>
+
+                        <div id="bench-mode-tabs" role="tablist" aria-label="Pipeline filter" class="tablist">
+                            <button type="button" role="tab" aria-selected="false" data-bench-mode="standard"
+                                class="tab-btn tab-btn-subtle">
+                                -P 1
+                            </button>
+                            <button type="button" role="tab" aria-selected="false" data-bench-mode="pipelined"
+                                class="tab-btn tab-btn-subtle">
+                                -P 16
+                            </button>
+                            <button type="button" role="tab" aria-selected="true" data-bench-mode="all"
+                                class="tab-btn tab-btn-subtle is-active">
+                                All
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="bench-view-redis" class="bench-grid">
+                    <div id="bench-bars-card" class="bars-card">
+                        <div class="bars-head">
+                            <span>Relative throughput</span>
+                            <div style="display: flex; align-items: center; gap: 16px">
+                                <span class="legend-item c-text">
+                                    <span class="swatch swatch-io" aria-hidden="true"></span>
+                                    VeloxDB
+                                </span>
+                                <span class="legend-item c-muted">
+                                    <span class="swatch swatch-muted" aria-hidden="true"></span>
+                                    Redis
+                                </span>
+                            </div>
+                        </div>
+                        <div id="bench-bars-list" class="bars-list"></div>
+                    </div>
+
+                    <div class="velox-reveal" style="transition-delay: 60ms">
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Workload</th>
+                                        <th class="text-right">Redis ops/s</th>
+                                        <th class="text-right">VeloxDB ops/s</th>
+                                        <th class="text-right">Redis p99</th>
+                                        <th class="text-right">Velox p99</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bench-table-body"></tbody>
+                            </table>
+                        </div>
+
+                        <p class="bench-note">
+                            VeloxDB's event loop is single-threaded (store shards plus per-shard TTL scanners
+                            are internal partitions, not worker threads), so this is a single-core comparison.
+                            Redis persistence was disabled; VeloxDB pointed its AOF at
+                            <code class="c-soft">/dev/null</code> (no fsync). Raw CSV and methodology live in
+                            the
+                            <a href="https://github.com/0x404Arch/VeloxDB/blob/main/docs/BENCHMARKING.md"
+                                target="_blank" rel="noopener noreferrer" class="inline-link">
+                                benchmarking docs
+                                <svg class="icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M15 3h6v6" />
+                                    <path d="M10 14 21 3" />
+                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                </svg>
+                            </a>
+                            .
+                        </p>
+                    </div>
+                </div>
+
+                <div id="bench-view-persistence" class="hidden">
+                    <div class="table-wrap">
+                        <table class="data-table" style="min-width: 460px">
+                            <thead>
+                                <tr>
+                                    <th style="padding: 14px 20px">Workload</th>
+                                    <th class="text-right" style="padding: 14px 16px">No fsync (ops/sec)</th>
+                                    <th class="text-right" style="padding: 14px 16px">AOF everysec (ops/sec)</th>
+                                    <th class="text-right" style="padding: 14px 20px">Difference</th>
+                                </tr>
+                            </thead>
+                            <tbody id="persist-bench-body"></tbody>
+                        </table>
+                    </div>
+                    <p class="bench-note" style="max-width: 768px">
+                        The "no fsync" pass still appends AOF lines to <code class="c-soft">/dev/null</code>,
+                        isolating fsync and disk cost rather than formatting cost. GET is unaffected because
+                        reads are not written to the AOF.
                     </p>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- 3. GET STARTED + COMMANDS -->
-    <section id="start">
-        <div class="section-inner">
-            <div class="reveal" style="text-align:center; margin-bottom: 1rem;">
-                <div class="section-tag" style="display:inline-block">Quick Start</div>
-                <h2 class="section-title">Up and running in<br>30 seconds</h2>
-                <p class="section-desc" style="margin: 0 auto;">A C++17 compiler, CMake 3.16+, and POSIX. No Docker, no
-                    package manager.</p>
-            </div>
-
-            <div class="quickstart-steps">
-                <div class="qs-step reveal">
-                    <div class="qs-num">01</div>
-                    <div class="qs-title">Clone the repo</div>
-                    <div class="qs-code" style="position:relative">
-                        <button class="copy-btn"
-                            onclick="copyCode(this, 'git clone https://github.com/0x404Arch/VeloxDB.git\ncd VeloxDB')">copy</button>
-                        <div>git clone https://github.com/<br>0x404Arch/VeloxDB.git</div>
-                        <div>cd VeloxDB</div>
-                    </div>
+        <!-- Quick Start & Commands -->
+        <section id="start" class="section section-last">
+            <div class="container">
+                <div class="center-head velox-reveal">
+                    <p class="eyebrow">Quick Start</p>
+                    <h2 class="section-title">Up and running in 30 seconds</h2>
+                    <p class="section-desc">
+                        A C++17 compiler, CMake 3.16+, and POSIX. No Docker, no package manager. Includes a
+                        zero-dependency CTest suite.
+                    </p>
                 </div>
 
-                <div class="qs-step reveal" style="transition-delay:0.1s">
-                    <div class="qs-num">02</div>
-                    <div class="qs-title">Build with CMake</div>
-                    <div class="qs-code" style="position:relative">
-                        <button class="copy-btn"
-                            onclick="copyCode(this, 'cmake -S . -B build\ncmake --build build -j')">copy</button>
-                        <div>cmake -S . -B build</div>
-                        <div>cmake --build build -j</div>
-                        <div style="color:var(--primary);margin-top:0.5rem"># or: just build</div>
-                    </div>
+                <div id="quickstart-grid" class="steps-grid"></div>
+
+                <div class="quickstart-foot velox-reveal">
+                    <p class="quickstart-note">
+                        Optional: copy <code class="c-soft">.env.example</code> to
+                        <code class="c-soft">.env</code> (uses port <code class="c-soft">6380</code> beside
+                        local Redis). Or use <code class="c-soft">just run</code> /
+                        <code class="c-soft">./scripts/run.sh</code> to build and start in one step.
+                    </p>
+                    <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener noreferrer"
+                        class="btn btn-primary quickstart-cta">
+                        View on GitHub
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            <path
+                                d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+                        </svg>
+                    </a>
                 </div>
 
-                <div class="qs-step reveal" style="transition-delay:0.2s">
-                    <div class="qs-num">03</div>
-                    <div class="qs-title">Run &amp; connect</div>
-                    <div class="qs-code" style="position:relative">
-                        <button class="copy-btn" onclick="copyCode(this, './build/velox')">copy</button>
-                        <div>./build/velox</div>
-                        <div style="color:var(--primary);margin-top:0.5rem"># listening on :6379</div>
-                        <div>redis-cli -p 6379</div>
-                    </div>
-                </div>
-            </div>
+                <!-- Command Reference -->
+                <div id="commands" class="commands-block">
+                    <div class="commands-head velox-reveal">
+                        <div>
+                            <p class="eyebrow" style="margin-bottom: 8px">Command Reference</p>
+                            <h3 class="commands-title">Core &amp; Cluster commands</h3>
+                        </div>
 
-            <div class="reveal" style="text-align:center; margin-top:2.5rem; transition-delay:0.3s">
-                <p class="qs-config">
-                    Optional: copy <code>.env.example</code> to <code>.env</code> to set <code>PORT</code>,
-                    <code>SHARDS</code>, <code>AOF_SYNC</code>, and <code>AOF_PATH</code>.
-                    Or use <code>just run</code> to build and start in one step.
-                </p>
-                <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener" class="btn-primary">
-                    View on GitHub
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                        <path
-                            d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-                    </svg>
-                </a>
-            </div>
-
-            <div class="commands-block reveal">
-                <div class="commands-head">
-                    <div class="section-tag">Command Reference</div>
-                    <h3 class="commands-title">Six commands. One protocol.</h3>
-                </div>
-
-                <div class="commands-layout">
-                    <div class="cmd-list">
-                        <span class="cmd-list-item active" data-cmd="get" onclick="showCmd('get', this)">GET</span>
-                        <span class="cmd-list-item" data-cmd="set" onclick="showCmd('set', this)">SET</span>
-                        <span class="cmd-list-item" data-cmd="del" onclick="showCmd('del', this)">DEL</span>
-                        <span class="cmd-list-item" data-cmd="expire" onclick="showCmd('expire', this)">EXPIRE</span>
-                        <span class="cmd-list-item" data-cmd="ttl" onclick="showCmd('ttl', this)">TTL</span>
-                        <span class="cmd-list-item" data-cmd="info" onclick="showCmd('info', this)">INFO</span>
+                        <div id="cmd-tabs" role="tablist" aria-label="Supported Redis commands"
+                            class="tablist tablist-alt"></div>
                     </div>
 
-                    <div class="cmd-panel">
-                        <div class="cmd-detail active" id="cmd-get">
-                            <div class="cmd-title">GET</div>
-                            <div class="cmd-desc">Retrieve the value associated with a key. Returns nil if the key does
-                                not exist or has expired.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">GET</span> <span
-                                    style="color:#7EC8A4">key</span>
-                            </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">GET</span> <span
-                                        class="t-key">foo</span></div>
-                                <div><span class="t-val">"bar"</span></div>
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">GET</span> <span
-                                        class="t-key">missing</span></div>
-                                <div><span class="t-nil">(nil)</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: bulk string, or null bulk string when the key is missing
-                            </div>
-                        </div>
+                    <div class="commands-grid velox-reveal">
+                        <div id="cmd-spec-card" class="panel-card"></div>
 
-                        <div class="cmd-detail" id="cmd-set">
-                            <div class="cmd-title">SET</div>
-                            <div class="cmd-desc">Set the value of a key. If the key already exists, its value is
-                                overwritten. Options such as EX, NX, and XX are not implemented.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">SET</span> <span
-                                    style="color:#7EC8A4">key</span> <span style="color:#89B4E8">value</span>
+                        <div class="cli-card">
+                            <div class="cli-head">
+                                <div class="cli-head-title">
+                                    <svg class="icon-sm c-primary-light" viewBox="0 0 24 24" fill="none"
+                                        stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                        stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="4 17 10 11 4 5" />
+                                        <line x1="12" y1="19" x2="20" y2="19" />
+                                    </svg>
+                                    <span>Interactive command preview</span>
+                                </div>
+                                <span class="cli-badge">In-browser only</span>
                             </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">SET</span> <span
-                                        class="t-key">name</span> <span class="t-val">"aritra"</span></div>
-                                <div><span class="t-ok">OK</span></div>
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">GET</span> <span
-                                        class="t-key">name</span></div>
-                                <div><span class="t-val">"aritra"</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: simple string OK</div>
-                        </div>
 
-                        <div class="cmd-detail" id="cmd-del">
-                            <div class="cmd-title">DEL</div>
-                            <div class="cmd-desc">Remove a key from the store. Returns 1 if the key existed and was
-                                deleted, 0 if it did not exist.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">DEL</span> <span
-                                    style="color:#7EC8A4">key</span>
-                            </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">DEL</span> <span
-                                        class="t-key">foo</span></div>
-                                <div><span class="t-num">(integer) 1</span></div>
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">DEL</span> <span
-                                        class="t-key">missing</span></div>
-                                <div><span class="t-num">(integer) 0</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: integer — 1 if deleted, 0 if the key was not found</div>
-                        </div>
+                            <div id="cli-history" class="cli-history" aria-live="polite"></div>
 
-                        <div class="cmd-detail" id="cmd-expire">
-                            <div class="cmd-title">EXPIRE</div>
-                            <div class="cmd-desc">Set a timeout on a key in seconds. After the timeout the key is
-                                removed on next access. A negative value sets an expiry in the past.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">EXPIRE</span> <span
-                                    style="color:#7EC8A4">key</span> <span style="color:#89B4E8">seconds</span>
-                            </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">SET</span> <span
-                                        class="t-key">session</span> <span class="t-val">"abc123"</span></div>
-                                <div><span class="t-ok">OK</span></div>
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">EXPIRE</span> <span
-                                        class="t-key">session</span> <span class="t-val">3600</span></div>
-                                <div><span class="t-num">(integer) 1</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: 1 if the timeout was set, 0 if the key does not exist
-                            </div>
-                        </div>
-
-                        <div class="cmd-detail" id="cmd-ttl">
-                            <div class="cmd-title">TTL</div>
-                            <div class="cmd-desc">Returns the remaining time to live of a key in seconds. Returns -1 if
-                                no expiry is set, -2 if the key does not exist.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">TTL</span> <span
-                                    style="color:#7EC8A4">key</span>
-                            </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">TTL</span> <span
-                                        class="t-key">session</span></div>
-                                <div><span class="t-num">(integer) 3597</span></div>
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">TTL</span> <span
-                                        class="t-key">persistent</span></div>
-                                <div><span class="t-num">(integer) -1</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: TTL in seconds, -1 (no expiry), or -2 (not found)</div>
-                        </div>
-
-                        <div class="cmd-detail" id="cmd-info">
-                            <div class="cmd-title">INFO</div>
-                            <div class="cmd-desc">Returns live server statistics. Sections: server, clients, memory,
-                                stats, commandstats, and keyspace. INFO with no argument returns every section.</div>
-                            <div class="cmd-syntax">
-                                <div class="cmd-syntax-label">Syntax</div>
-                                <span style="color:var(--primary-light)">INFO</span> <span
-                                    style="color:#89B4E8">[section]</span>
-                            </div>
-                            <div class="cmd-example">
-                                <div><span class="t-prompt">❯ </span><span class="t-cmd">INFO</span> <span
-                                        class="t-val">server</span></div>
-                                <div><span class="t-info">redis_version:7.0.0</span></div>
-                                <div><span class="t-info">velox_version:1.0.0</span></div>
-                                <div><span class="t-info">tcp_port:6379</span></div>
-                                <div><span class="t-info">uptime_in_seconds:12</span></div>
-                            </div>
-                            <div class="cmd-returns">Returns: bulk string of metrics; unknown sections return empty
-                            </div>
+                            <form id="cli-form" class="cli-form">
+                                <span class="mono c-primary" style="font-size: 12px" aria-hidden="true">❯</span>
+                                <label for="velox-cli-input" class="sr-only">Enter a VeloxDB command</label>
+                                <input id="velox-cli-input" type="text" class="cli-input"
+                                    placeholder="CLUSTER KEYSLOT user:{1}  |  INFO cluster" autocomplete="off"
+                                    spellcheck="false" />
+                                <button type="submit" class="cli-submit">Run</button>
+                            </form>
                         </div>
                     </div>
                 </div>
             </div>
-        </div>
-    </section>
+        </section>
+    </main>
 
-    <!-- FOOTER -->
-    <footer>
-        <div class="footer-inner">
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
             <div class="footer-top">
                 <div class="footer-brand">
-                    <a href="#top" class="nav-logo" style="margin-bottom:0.75rem; display:inline-flex">
-                        <img src="assets/logo.png" alt="VeloxDB logo" width="60" height="60" />
-                        <span class="nav-logo-text">VeloxDB</span>
+                    <a href="#top" class="brand">
+                        <span class="brand-logo-wrap brand-logo-wrap-lg">
+                            <img src="./assets/logo.png" alt="VeloxDB logo" width="32" height="32"
+                                referrerpolicy="no-referrer" class="brand-logo" />
+                        </span>
+                        <span class="brand-name" style="font-size: 18px">VeloxDB</span>
                     </a>
-                    <p class="footer-tagline">Redis-compatible key-value store built from scratch in C++17. No external
-                        dependencies.</p>
+                    <p class="footer-tagline">
+                        Redis-compatible key-value store built from scratch in C++17. No external
+                        dependencies.
+                    </p>
                 </div>
 
-                <div class="footer-links">
-                    <div class="footer-col">
-                        <div class="footer-col-title">Project</div>
-                        <a href="https://github.com/0x404Arch/VeloxDB.git" target="_blank" rel="noopener">GitHub</a>
-                        <a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank"
-                            rel="noopener">Docs</a>
-                        <a href="#features">Benchmark</a>
+                <div class="footer-cols">
+                    <div>
+                        <h2 class="footer-col-title">Project</h2>
+                        <ul class="footer-links">
+                            <li>
+                                <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener noreferrer"
+                                    class="footer-link">
+                                    GitHub
+                                </a>
+                            </li>
+                            <li>
+                                <a href="https://github.com/0x404Arch/VeloxDB/blob/master/README.md" target="_blank"
+                                    rel="noopener noreferrer" class="footer-link">
+                                    Docs
+                                </a>
+                            </li>
+                            <li>
+                                <a href="#benchmarks" class="footer-link">Benchmark</a>
+                            </li>
+                        </ul>
                     </div>
-                    <div class="footer-col">
-                        <div class="footer-col-title">Commands</div>
-                        <a href="#start" onclick="showCmd('get')">GET / SET</a>
-                        <a href="#start" onclick="showCmd('del')">DEL / EXPIRE</a>
-                        <a href="#start" onclick="showCmd('ttl')">TTL / INFO</a>
+
+                    <div>
+                        <h2 class="footer-col-title">Commands</h2>
+                        <ul class="footer-links">
+                            <li>
+                                <button type="button" data-jump-cmd="get" class="footer-link">GET / SET</button>
+                            </li>
+                            <li>
+                                <button type="button" data-jump-cmd="del" class="footer-link">DEL / EXPIRE</button>
+                            </li>
+                            <li>
+                                <button type="button" data-jump-cmd="ttl" class="footer-link">TTL / INFO</button>
+                            </li>
+                            <li>
+                                <button type="button" data-jump-cmd="cluster" class="footer-link">CLUSTER</button>
+                            </li>
+                        </ul>
                     </div>
                 </div>
             </div>
 
             <div class="footer-bottom">
-                <span class="footer-copy">© 2026 VeloxDB · Apache 2.0 License</span>
-                <a href="https://github.com/0x404Arch/VeloxDB.git" target="_blank" rel="noopener" class="footer-cta">
-                    Star on GitHub ★
+                <p class="footer-copy">© 2026 VeloxDB · Apache 2.0 License</p>
+                <a href="https://github.com/0x404Arch/VeloxDB" target="_blank" rel="noopener noreferrer"
+                    class="btn btn-primary btn-sm">
+                    Star on GitHub
                 </a>
             </div>
         </div>
     </footer>
 
-    <script src="script.js"></script>
+    <script src="./script.js" defer></script>
 </body>
 
 </html>
