@@ -1614,7 +1614,7 @@ ul {
     font-size: 12px;
 }
 
-.env-row > * {
+.env-row>* {
     min-width: 0;
 }
 
@@ -1683,7 +1683,7 @@ ul {
     align-items: start;
 }
 
-.bench-grid > * {
+.bench-grid>* {
     min-width: 0;
 }
 
@@ -2006,7 +2006,7 @@ ul {
     align-items: stretch;
 }
 
-.two-col > * {
+.two-col>* {
     min-width: 0;
 }
 
