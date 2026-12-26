@@ -38,7 +38,7 @@ flowchart TB
         ACCEPT["accept()<br/>register client socket"]
         READ["recv()<br/>append to connection.inbuf"]
         PARSE["Incremental RESP parser<br/>one or more commands per read"]
-        DISPATCH["Command registry<br/>GET / SET / DEL / EXPIRE / TTL / INFO"]
+        DISPATCH["Command registry<br/>GET / SET / DEL / EXPIRE / TTL / INFO / CLUSTER"]
         WRITE["Append reply to connection.outbuf<br/>non-blocking send() until drained"]
 
         POLLER --> ACCEPT
@@ -67,12 +67,14 @@ flowchart TB
     subgraph STARTUP["Startup"]
         MAIN["main()"]
         NEW["new_store()"]
+        RDB["rdb_load()<br/>load latest JSON snapshot"]
         REPLAY["aof_replay()<br/>replay existing commands"]
         INIT["aof_init()<br/>open/create + legacy migration<br/>start writer thread"]
         SERVE["tcp_server()"]
-        MAIN --> NEW --> REPLAY --> INIT --> SERVE
+        MAIN --> NEW --> RDB --> REPLAY --> INIT --> SERVE
     end
 
+    RDB -.->|"replaces keyspace"| MAP
     REPLAY -.->|"rebuilds state"| MAP
     INIT -.->|"opens"| DISK
     SERVE --> POLLER
@@ -107,7 +109,7 @@ sequenceDiagram
     P->>R: parse buffered bytes
     R-->>P: command, or "need more bytes"
     P->>H: handle_command()
-    H->>S: GET / SET / DEL / EXPIRE / TTL / INFO
+    H->>S: GET / SET / DEL / EXPIRE / TTL / INFO / CLUSTER
     S-->>H: result
     alt successful write command
         H->>A: aof_append()
@@ -147,6 +149,8 @@ A partial command stays in `connection.inbuf` until the rest arrives. Pipelined 
 | `CLUSTER GETKEYSINSLOT` | `CLUSTER GETKEYSINSLOT slot count` | Array of keys in the slot |
 | `CLUSTER SETSLOT` | `CLUSTER SETSLOT slot NODE shard` | `+OK`; migrates the slot and its keys to the target shard |
 | `CLUSTER RESHARD` | `CLUSTER RESHARD [shards]` | `+OK`; rebalances all 16,384 slots across the given (or current) shard count |
+| `CLUSTER ADDSLOTS` | `CLUSTER ADDSLOTS slot [slot ...]` | Reports that the slot is already owned by the internal shard topology |
+| `CLUSTER HELP` | `CLUSTER HELP` | Array of cluster subcommand help lines |
 
 Notes:
 
@@ -397,7 +401,7 @@ On startup VeloxDB:
 
 ## Benchmarks
 
-Measured with `redis-benchmark` on an Apple M2 (macOS 15, arm64), Redis 8.0.3, and VeloxDB `bc61a03`. Workload: 100,000 requests per test, 50 clients, 100-byte values, 1,000,000-key keyspace, median of 3 runs. Redis persistence was disabled; VeloxDB ran once with its AOF pointed at `/dev/null` (no fsync) and once with a real AOF in `everysec` mode.
+Historical benchmark measured with `redis-benchmark` on an Apple M2 (macOS 15, arm64), Redis 8.0.3, and VeloxDB `bc61a03`. Workload: 100,000 requests per test, 50 clients, 100-byte values, 1,000,000-key keyspace, median of 3 runs. Redis persistence was disabled; VeloxDB ran once with its AOF pointed at `/dev/null` (no fsync) and once with a real AOF in `everysec` mode.
 
 | Workload | Redis ops/sec | VeloxDB ops/sec | Redis p99 (ms) | VeloxDB p99 (ms) |
 |---|---:|---:|---:|---:|
@@ -459,7 +463,7 @@ VeloxDB/
 ├── .env.example
 ├── src/
 │   ├── main.cpp              # Load config → create store → load RDB → replay/open AOF → start snapshots → serve
-│   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL/INFO handlers
+│   ├── commands/             # Registry + GET/SET/DEL/EXPIRE/TTL/INFO/CLUSTER handlers
 │   ├── config/               # Environment-based configuration (PORT, SHARDS, AOF, RDB)
 │   ├── metrics/              # Atomic runtime counters exposed by INFO
 │   ├── persistence/          # AOF append/init, startup replay, and atomic JSON RDB snapshots
